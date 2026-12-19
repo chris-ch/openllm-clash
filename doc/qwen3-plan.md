@@ -17,9 +17,9 @@ Performance and resource figures in this document are estimates. Nothing has bee
 | Compute | One shared engine with 256 multipliers |
 | Thinking mode | Required |
 | Context | 8,192 tokens, configurable (the model itself allows 40,960) |
-| Prototype device | XC7V2000T (Virtex-7), Vivado 2026.1 Basic |
-| Assumed memory | One 64-bit DDR3-1600 channel: 12.8 GB/s peak, 10.24 GB/s at 80% efficiency |
-| Assumed clock | 200 MHz; at least 160 MHz is needed to keep up with the memory |
+| Prototype board | AMD Kria KV260 (`xck26-sfvc784-2LV-c`), Vivado 2025.2 without a licence |
+| Memory | 4 GB of 64-bit DDR4-2400: 19.2 GB/s peak, 15.36 GB/s assumed (80%) |
+| Clock | 240 MHz, needed to keep up with the memory; 300 MHz would cover its peak |
 
 ### Model shape
 
@@ -40,15 +40,16 @@ Input and output embeddings are shared. There are no bias terms.
 | Weights, including scales | 914 MB |
 | KV cache at 8,192 tokens, including scales | 477 MB |
 | Total DRAM | 1.39 GB |
-| Generation, empty context | 10.9 tokens/s |
-| Generation, full context | 7.2 tokens/s |
-| Generating 4,000 thinking tokens | 7 min |
-| Wait after a 1,000-token prompt | 77 s |
-| Wait after a 4,000-token prompt | 5.7 min |
+| Generation, empty context | 16.6 tokens/s |
+| Generation, full context | 10.9 tokens/s |
+| Generating 4,000 thinking tokens | 4.6 min |
+| Wait after a 1,000-token prompt | 52 s |
+| Wait after a 4,000-token prompt | 3.8 min |
 
-The engine is twice as wide as one token needs when reading weights. Using the other half to process
-two prompt tokens at once would cut the prompt times almost by half (40 s and 3.3 min). This is
-optional in the first version.
+Weights read once can serve several tokens if their vectors are kept on chip. Four positions per pass would
+cut the two prompt waits to about 14 s and 60 s, and raise generation to about 25 tokens/s by guessing
+repeated text ([measurements](qwen3-results.md#guessing-by-lookup)). The first version handles one position, but
+the engine takes the number as a parameter from the start.
 
 ## What must change
 
@@ -62,7 +63,7 @@ loaded from DRAM.
 
 - **Too many multipliers.** Every Q, K and V head has its own 64-lane `parallel64RowProcessor`, and
   the output projection has another. For Qwen3 that is 33 engines, 2,112 lanes and about 4,200 DSPs,
-  against 2,160 on the device. All of them wait on the same weights port.
+  against 1,248 on the KV260. All of them wait on the same weights port.
 - **Slow FFN.** `FFNProjector` uses 4 lanes. The Qwen3 FFN would take 264 million cycles per token,
   or 1.3 s at 200 MHz.
 - **Slow attention.** `KVCacheBankController` handles one element per cycle, about 300 cycles per
@@ -107,7 +108,9 @@ The target architecture avoids this in three ways:
 - **QK-Norm.** New RMSNorm of size 128 on every query and key vector, after projection and before RoPE.
 - **RoPE ordering.** The RTL rotates adjacent pairs (0,1), (2,3)…. Hugging Face weights pair element
   `i` with `i + 64`. The converter must reorder the Q and K rows and the QK-Norm weights to match.
-- **Host software.** New safetensors converter, byte-level BPE tokenizer, chat template and stop tokens.
+- **Sampling.** Keep only the 20 best candidates instead of all 151,936 logits, which would need over half
+  of the KV260's block RAM.
+- **Host software.** Runs on the KV260's own ARM processor, under Linux. New safetensors converter, byte-level BPE tokenizer, chat template and stop tokens.
 
 ## Phases
 
@@ -177,10 +180,11 @@ Keeps the existing tests as the reference while the architecture changes.
 - [ ] Compute attention in two passes per KV head: all K, then all V
 - [ ] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers
-- [ ] Synthesise for the XC7V2000T and record area and timing
+- [ ] Make the number of positions per pass a parameter; the first version uses 1
+- [ ] Synthesise for the KV260 and record area and timing; if it does not fit, stop and revise the engine
 
 **Done when** `make test` passes, the 260K model matches a Python model using the same INT8 activations,
-its generated text stays sensible, and synthesis finishes with one engine at 160 MHz or more. The
+its generated text stays sensible, and synthesis finishes with one engine at 240 MHz or more. The
 current 260K reference values assume 32-bit activations, so they must be regenerated.
 
 ### Phase 3: 4-bit weights and INT8 KV cache
@@ -206,7 +210,7 @@ current 260K reference values assume 32-bit activations, so they must be regener
       `model-qwen3-1b7` configurations
 - [ ] Add QK-Norm
 - [ ] Skip the output projection for all prompt tokens except the last
-- [ ] Check the sampler with the larger vocabulary
+- [ ] Replace the logits buffer with a sorted list of the 20 best candidates
 
 **Done when** `model-qwen3-nano` matches the Python model exactly, and the Python model running the
 converted 1.7B image generates the same text as the phase 1 model.
@@ -217,14 +221,17 @@ checks should use single layers, or Verilator on the generated Verilog.
 ### Phase 5: full synthesis
 
 - [ ] Generate Verilog for `model-qwen3-1b7`
-- [ ] Add the DDR3 controller, clock crossing and host link
-- [ ] Place and route for the XC7V2000T; watch paths that cross between its four dies
+- [ ] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
+- [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
+- [ ] Add the control registers the ARM processor uses to start the accelerator and read tokens
+- [ ] Place and route for the KV260
 
-**Done when** timing closes at 160 MHz or more with the memory controller included.
+**Done when** timing closes at 240 MHz or more with the memory adapter included.
 
 ### Phase 6: board
 
-- [ ] Load the weights and run the memory test
+- [ ] Measure the real memory bandwidth through the four ports, first with a small test design
+- [ ] Load the weights from the SD card and run the memory test
 - [ ] Compare generated tokens with the Python model
 - [ ] Measure speed at 0, 2,048 and 4,000 tokens of context
 
@@ -234,11 +241,9 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 | Decision | Needed by | Default |
 | -------- | --------- | ------- |
-| Process two prompt tokens at once? | Start of phase 2 | No, but keep it possible |
+| Positions per pass | After phase 2 synthesis | 1; aim for 4 if it fits |
 | Activation format | End of phase 1 | INT8, one scale per vector |
 | Acceptable quality loss | Before judging 1b | Limits listed in phase 1 |
-| Which XC7V2000T board, and its memory | Start of phase 5 | One 64-bit DDR3-1600 channel |
-| Host link | Start of phase 5 | PCIe |
 
 ## Compatibility rules
 

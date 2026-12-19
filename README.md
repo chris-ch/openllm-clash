@@ -230,10 +230,10 @@ Clash normalization is RAM-intensive for large models, and runtime scales signif
 
 ### Target device
 
-The part list available under the free Vivado WebPACK edition does not include the KV260's
-exact `xck26-sfvc784-2LV-c` part. After reviewing all available parts, the recommended
-target is **`xczu7ev-ffvc1156-3-e`** — the highest-tier device in the list and the best
-fit for this design.
+This section covers the earlier Llama 2 work. Qwen3 targets the KV260 (see [below](#prototype-board-for-qwen3-17b)).
+
+When these runs were made, the KV260's part was not in the free Vivado part list, so they used
+**`xczu7ev-ffvc1156-3-e`**.
 
 | Feature | Original target (ZU9EG) | Recommended (ZU7EV-3-E) |
 | --- | --- | --- |
@@ -250,12 +250,11 @@ storage. The ZU5EG (`xczu5eg-sfvc784-2-e`) is the closest K26/KV260 proxy but of
 fewer resources and a lower speed grade — it is outclassed by the ZU7EV for this workload.
 
 
-### Prototype device for Qwen3-1.7B
+### Prototype board for Qwen3-1.7B
 
-The Qwen3 work targets the **XC7V2000T** (Virtex-7), which AMD lists as available in the free Basic
-tier from Vivado 2026.1. Compared with the ZU7EV it has about five times the LUTs and more DSPs
-(2,160), but no UltraRAM, no embedded processor, DDR3 instead of DDR4, and a lower achievable clock.
-`tools/elab.tcl` still targets the ZU7EV.
+The Qwen3 work targets the **AMD Kria KV260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,248 DSPs, 144 block RAMs,
+64 UltraRAMs, 4 GB of DDR4 and an ARM processor that runs Linux. Vivado 2025.2 supports this part without a
+licence, up to and including the bitstream. `tools/elab.tcl` uses it by default.
 
 ## Moving to Qwen3-1.7B
 
@@ -264,7 +263,7 @@ tier from Vivado 2026.1. Compared with the ZU7EV it has about five times the LUT
 | Weights | 8-bit, ~7 GB | 4-bit, ~0.9 GB |
 | Activations at the multipliers | 32-bit | INT8 |
 | KV cache at 4K context | 32-bit, 4 GiB | INT8, 224 MiB |
-| Estimated speed on one DDR3-1600 channel | ~1 token/s | 9–11 tokens/s |
+| Estimated speed on the KV260 | Not planned | 13–17 tokens/s |
 
 The main changes are one shared compute engine in place of one per head, wider accumulators, the new
 data formats, QK-Norm, and a new converter and tokenizer. Details, phases and open decisions are

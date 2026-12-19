@@ -58,7 +58,7 @@ Input and output embeddings share one matrix.
 | Rotary cos / sin | `SFixed 2 14` | 16 |
 | Attention score | `SFixed 16 16` | 32 |
 | Softmax exponential | `UFixed 1 15`, 0 to 1 | 16 |
-| Logit stored for sampling | `SFixed 8 8` (range to confirm in phase 1) | 16 |
+| Logit of a sampling candidate | `SFixed 8 8` (range to confirm in phase 1) | 16 |
 | Token identifier | Unsigned | 18 |
 
 Fallbacks if one scale per activation vector is too coarse: one scale per 32 activations
@@ -79,7 +79,7 @@ Widths are for the worst possible input, so none of these sums can overflow.
 | Weighted V, 8,192 × (16-bit × INT8) | 68,181,565,440 | 37 bits signed |
 | RMSNorm sum of squares, 2,048 elements | 2^41 | 64 bits (`UFixed 42 22`) |
 | RMSNorm sum of squares, 128 elements (QK-Norm) | 2^37 | Same 64-bit unit |
-| Sampler sum of exponentials, 151,936 terms | 4,978,638,848 | 33 bits unsigned |
+| Sampler sum of exponentials, 20 candidates | 655,360 | 20 bits unsigned |
 
 The row accumulator is built 32 bits wide, and the V accumulator 48 bits wide to match a DSP slice.
 Conversions back to a stored format round and saturate, and raise a flag in simulation if they saturate.
@@ -124,7 +124,9 @@ One address space, byte addresses, every region aligned to 4 KiB.
 | V scales | `0x52DB5000` | 3,670,016 |
 | **End** | `0x53135000` | **1,393,774,592** |
 
-- Total: 1.39 GB (1.30 GiB), so addresses need 31 bits and 2 GB of DRAM is enough.
+- Total: 1.39 GB (1.30 GiB), so addresses inside the image need 31 bits and 2 GB of DRAM is enough.
+- The KV260 has 4 GB in two halves of 2 GB. The image goes in the upper half, which starts at
+  `0x8_0000_0000`, and Linux keeps the lower half. The AXI adapter adds this base address.
 - Image loaded at start-up (everything before the KV cache): 916,672,512 bytes (917 MB).
 
 ### Inside one layer
@@ -169,8 +171,9 @@ Order: `[layer][KV head][position][element]`.
 
 | Item | Value |
 | ---- | ----- |
-| Memory ports | 1, shared by weights and KV cache |
+| Memory ports of the design | 1, shared by weights and KV cache |
 | Data width | 512 bits |
+| Ports on the KV260 | 4 × 128 bits, joined by an adapter outside the Clash design |
 | Address width | 32 bits (31 used) |
 | Longest burst | **64 beats (4 KiB)** |
 | Bursts to read all weights once | 223,142 |
@@ -192,13 +195,14 @@ where rows start.
 | Weighted V accumulators, 2 query heads | 2 × 128 × 48 | 12,288 |
 | Group scales for one row | 192 × 8 | 1,536 |
 | Rotary cos and sin, current position | 128 × 16 | 2,048 |
-| Logits for sampling | 151,936 × 16 | 2,430,976 |
+| Sampling candidates (logit and token) | 20 × 34 | 680 |
 | Read FIFO | 512 × 512 | 262,144 |
 | Write FIFO | 512 × 512 | 262,144 |
 | Matrix exponents | 197 × 8 | 1,576 |
-| **Total** | | **3,922,984** (3.9 Mb) |
+| **Total** | | **1,492,688** (1.5 Mb) |
 
-The logits buffer is 62% of the total. Greedy decoding does not need it.
+Sampling only uses the 20 largest logits, so they are kept in a sorted list while the output projection
+runs. A buffer for all 151,936 logits would need 75 of the KV260's 144 block RAMs.
 
 ## 7. Compute units
 
@@ -217,11 +221,15 @@ half and an unsigned low half.
 | Engine mode | Operands per beat | Multipliers used |
 | ----------- | ----------------- | ---------------- |
 | Weights, one token | 128 INT4 weights × INT8 | 128 of 256 |
-| Weights, two prompt tokens (optional) | 128 INT4 weights × 2 INT8 vectors | 256 of 256 |
+| Weights, two positions | 128 INT4 weights × 2 INT8 vectors | 256 of 256 |
 | Q·K | 64 INT8 K elements × 2 query heads | 256 of 256 |
 
 The weighted sum of V needs a separate unit because it keeps 128 running sums per query head instead of
 adding everything into one.
+
+These are the sizes for one position per pass. The number of positions is a parameter, because weights read
+once can serve several tokens: four positions need twice the weight multipliers, and four times the Q·K
+multipliers and V accumulation unit.
 
 ### Attention order
 
@@ -231,7 +239,9 @@ passes are long sequential reads.
 
 ## 8. Work and time per token
 
-Estimates for one 64-bit DDR3-1600 channel at 80% efficiency (10.24 GB/s) and a 200 MHz clock.
+Estimates for the KV260: 64-bit DDR4-2400 (19.2 GB/s) at 80% efficiency (15.36 GB/s), and a 240 MHz clock. A
+[published design](https://arxiv.org/abs/2502.10659) for this board reports about 84% efficiency at 300 MHz,
+without an operating system.
 
 | Work | Amount |
 | ---- | ------ |
@@ -245,42 +255,47 @@ Estimates for one 64-bit DDR3-1600 channel at 80% efficiency (10.24 GB/s) and a 
 
 | Step | Time |
 | ---- | ---- |
-| Read layer weights | 73.1 ms |
-| Read output projection | 16.1 ms |
-| Read KV cache at 8,192 positions | 46.6 ms |
-| Vector unit, not overlapped (209,408 cycles) | 1.0 ms |
-| Sampling, two passes (303,872 cycles) | 1.5 ms |
+| Read layer weights | 48.7 ms |
+| Read output projection | 10.8 ms |
+| Read KV cache at 8,192 positions | 31.1 ms |
+| Vector unit, not overlapped (209,408 cycles) | 0.9 ms |
+| Sampling from 20 candidates | Under 0.1 ms |
 
 | Tokens in context | Time per token | Tokens/s |
 | ----------------- | -------------- | -------- |
-| 0 | 92 ms | 10.9 |
-| 1,024 | 98 ms | 10.2 |
-| 2,048 | 104 ms | 9.7 |
-| 4,096 | 115 ms | 8.7 |
-| 8,192 | 138 ms | 7.2 |
+| 0 | 60 ms | 16.6 |
+| 1,024 | 64 ms | 15.6 |
+| 2,048 | 68 ms | 14.7 |
+| 4,096 | 76 ms | 13.2 |
+| 8,192 | 91 ms | 10.9 |
+
+With four positions per pass, and later tokens guessed by [lookup](qwen3-results.md#guessing-by-lookup) (1.59
+tokens per pass), this becomes about 25 tokens/s with an empty context and 17 with a full one.
 
 ### Prompt processing
 
 The output projection and sampling are skipped for all prompt tokens except the last.
 
-| Prompt length | One token at a time | Two at a time (optional) |
-| ------------- | ------------------- | ------------------------ |
-| 100 | 7 s | 4 s |
-| 1,000 | 77 s | 40 s |
-| 4,000 | 5.7 min | 3.3 min |
-| 8,000 | 12.9 min | 8.0 min |
+| Prompt length | One token at a time | Four at a time |
+| ------------- | ------------------- | -------------- |
+| 100 | 5 s | 1 s |
+| 1,000 | 52 s | 14 s |
+| 4,000 | 3.8 min | 60 s |
+| 8,000 | 8.6 min | 2.2 min |
 
 ### Thinking mode
 
 Thinking tokens cost the same as any others. Starting from a 200-token prompt, generating 4,000 tokens
-takes about 7 minutes.
+takes about 4.6 minutes.
 
 ### Clock
 
 | Requirement | Minimum clock |
 | ----------- | ------------- |
-| Keep up with 10.24 GB/s (80% efficiency) | 160 MHz |
-| Keep up with 12.8 GB/s (peak) | 200 MHz |
+| Keep up with 15.36 GB/s (80% efficiency) | 240 MHz |
+| Keep up with 19.2 GB/s (peak) | 300 MHz |
+
+At 200 MHz the engine would limit speed to about 14 tokens/s with an empty context.
 
 ### Other memory systems
 
@@ -289,12 +304,13 @@ Upper limits with an empty context, at 80% efficiency, if the port width and eng
 | Memory | Peak | Tokens/s |
 | ------ | ---- | -------- |
 | One 64-bit DDR3-1600 | 12.8 GB/s | 11 |
+| One 64-bit DDR4-2400 (KV260) | 19.2 GB/s | 16 |
 | Two 64-bit DDR3-1600 | 25.6 GB/s | 21 |
-| One 64-bit DDR4-2400 | 19.2 GB/s | 16 |
 
 ## 9. FPGA resources
 
-Rough estimates for the XC7V2000T, excluding the memory controller, host link and AXI interconnect.
+Rough estimates for the KV260 (XCK26), one position per pass, excluding the AXI adapter. The memory
+controller and the host processor are hard blocks outside the programmable logic.
 Phase 2 replaces them with synthesis results.
 
 | Block | LUTs | DSPs | BRAM36 |
@@ -306,14 +322,14 @@ Phase 2 replaces them with synthesis results.
 | Wide vector buffers (LUT RAM) | 4,000 | 0 | 0 |
 | Hidden state, wide results, SiLU buffers | 500 | 0 | 14 |
 | Attention scores | 200 | 0 | 16 |
-| Logits | 300 | 0 | 75 |
+| Sampling candidates | 1,000 | 0 | 0 |
 | FIFOs, address generation, control | 15,000 | 0 | 16 |
-| **Total** | **59,000** | **218** | **127** |
-| Available | 1,221,600 | 2,160 | 1,292 |
-| Share | 5% | 10% | 10% |
+| **Total** | **59,700** | **218** | **52** |
+| Available | 117,120 | 1,248 | 144 |
+| Share | 51% | 17% | 36% |
 
-At this size the design should fit in one of the device's four dies, which avoids timing problems on
-paths between them.
+There are also 64 UltraRAM blocks (288 Kb each), unused here. LUTs are the tightest resource: the published
+design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.
 
 ## 10. Test configuration
 

@@ -14,18 +14,18 @@ The first product target is **Qwen3-1.7B**, with thinking mode. Work is planned 
 - Activations: INT8 at the multipliers, 32-bit hidden state between layers
 - Compute: one shared engine with 256 multipliers, plus a 128-multiplier unit for V
 - Memory access: one 512-bit AXI port, bursts of at most 64 beats (4 KiB)
-- Addressing: 32-bit is sufficient (1.39 GB used in total)
+- Addressing: 32 bits inside the 1.39 GB image; an adapter adds the board's base address
 
-**Performance target** (estimates, one 64-bit DDR3-1600 channel)
+**Performance target** (estimates for the KV260)
 
-- Generation: 11 tokens/s with an empty context, 9 tokens/s at 4k, 7 tokens/s at 8k
-- Wait before the first output token: 7 s for a 100-token prompt, 77 s for 1,000 tokens
-- Minimum clock: 160 MHz
+- Generation: 17 tokens/s with an empty context, 13 tokens/s at 4k, 11 tokens/s at 8k
+- Wait before the first output token: 5 s for a 100-token prompt, 52 s for 1,000 tokens
+- Minimum clock: 240 MHz
 
 **Prototype platform**
 
-- XC7V2000T (Virtex-7) with at least 2 GB of DDR3
-- Vivado 2026.1 Basic tier
+- AMD Kria KV260: 4 GB of DDR4, ARM processor running Linux, about $250 to $285
+- Vivado 2025.2, no licence needed
 
 **Not yet decided for Qwen3**
 

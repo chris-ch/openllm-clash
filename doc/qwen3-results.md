@@ -24,6 +24,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | 4-bit weights in groups of 32, calibrated with GPTQ | Same thinking scores as the original within noise; see [4-bit weights](#4-bit-weights) |
 | 2026-12-19 | 8-bit linear group scales with one power of two per matrix | As good as the alternatives, and the simplest in hardware |
 | 2026-12-19 | INT8 activations, Q, K and V with one scale per vector; provisional | Finer scales did not help, but thinking scores need a [larger test](#thinking-problems-with-int8) |
+| 2026-12-19 | Prototype on the AMD Kria KV260 instead of a Virtex-7 board | Cheaper, more memory bandwidth, no PC needed; see [board choice](#board-choice-kv260) |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints
@@ -220,9 +221,10 @@ entry once, when it is stored, as the hardware will. Perplexity is the same with
 
 ## Device choice and use of block RAM
 
-2026-12-19. Exploration only: nothing is decided or synthesised. Device figures are from AMD's DS180 v2.6.1.
+2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still
+hold. Device figures are from AMD's DS180 v2.6.1.
 
-| | XC7V2000T (current) | XC7VX1140T | XC7VX690T |
+| | XC7V2000T (planned at the time) | XC7VX1140T | XC7VX690T |
 | - | ------------------ | ---------- | --------- |
 | LUTs | 1,221,600 | 712,000 | 433,200 |
 | DSP slices | 2,160 | 3,360 | 3,600 |
@@ -265,3 +267,25 @@ the XC7V2000T's, unless some multipliers are built from LUTs. Two channels need 
 
 **Also noticed:** sampling keeps only the 20 largest logits, so the planned buffer for all 151,936 logits
 (75 BRAM36, over half of the block RAM estimate) could become a 20-entry sorted list.
+
+## Board choice: KV260
+
+2026-12-19. Prices are from web search results and will change.
+
+| Board | Price | Why, or why not |
+| ----- | ----- | --------------- |
+| **AMD Kria KV260** | $249 list, about $284 at a distributor | 19.2 GB/s of DDR4, own ARM processor and Ethernet |
+| AMD VC709 (XC7VX690T) | $6,700 used, about $8,760 new | Two DDR3 channels, but expensive and needs a PC with a PCIe slot |
+| XC7VX690T module | About $4,600 | Module only |
+| Alveo U50 or Varium C1100, used | From about $1,100 to $1,500 | Much faster memory, but needs a PC and possibly a paid licence |
+
+- **Speed (estimate):** 17 tokens/s with an empty context and 11 with a full one, against 11 and 7 for the
+  Virtex-7 plan, because memory bandwidth is 50% higher.
+- **Evidence that it works:** a [published design](https://arxiv.org/abs/2502.10659) runs a 4-bit Llama 2 7B on this board at
+  about 5 tokens/s, at 300 MHz, with 67% of the LUTs and about 84% of the memory bandwidth. It runs without an
+  operating system; we plan to use Linux, whose own memory traffic may cost some bandwidth.
+- **Tools checked:** Vivado 2025.2 on the development machine synthesised, placed and routed a one-multiplier design
+  for `xck26-sfvc784-2LV-c` and wrote a bitstream for a single register, with no licence file. This proves tool
+  support only, not that our design fits or meets timing.
+- **Risks:** LUTs (51% estimated), the 240 MHz clock, and the bandwidth really reached through the four memory
+  ports.
