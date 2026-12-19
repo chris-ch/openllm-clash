@@ -15,6 +15,8 @@ make chat LLM=w4a8             # 4-bit weights with INT8 activations and KV cach
 make chat LLM=original         # talk to the original
 make perplexity                # under a minute
 make thinking                  # GSM8K and MATH-500 problems, about 45 minutes
+make overnight                 # 100 more GSM8K problems on all three models, 3 to 4 hours
+make compare                   # scores of the three models side by side
 make models                    # what you can use as LLM=
 ```
 

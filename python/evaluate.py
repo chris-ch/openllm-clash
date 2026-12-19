@@ -81,7 +81,7 @@ def summarise(rows):
 def thinking(args, out):
     path = out / "thinking.jsonl"
     rows = [json.loads(line) for line in open(path)] if path.exists() else []
-    wanted = problems(args.per_set)
+    wanted = [p for p in problems(args.per_set) if args.only in (None, p["id"].split("-")[0])]
     done = {r["id"] for r in rows}
     todo = [dict(p, index=i) for i, p in enumerate(wanted) if p["id"] not in done]
     if todo:
@@ -129,7 +129,8 @@ def thinking(args, out):
                          for r in rows[-len(batch):]), flush=True)
     ids = {p["id"] for p in wanted}
     summary = summarise([r for r in rows if r["id"] in ids])
-    (out / "thinking.json").write_text(json.dumps(summary, indent=2) + "\n")
+    name = f"thinking-{args.only}.json" if args.only else "thinking.json"
+    (out / name).write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
 
 
@@ -153,6 +154,7 @@ if __name__ == "__main__":
     parser.add_argument("--windows", type=int, default=40)
     parser.add_argument("--window", type=int, default=2048)
     parser.add_argument("--per-set", type=int, default=20)
+    parser.add_argument("--only", choices=["gsm8k", "math500"], help="run one problem set only")
     parser.add_argument("--batch", type=int, default=3, help="3 full contexts fit in 8 GB")
     parser.add_argument("--context", type=int, default=CONTEXT)
     parser.add_argument("--seed", type=int, default=0)
