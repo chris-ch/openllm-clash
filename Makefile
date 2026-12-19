@@ -1,10 +1,6 @@
-# Host-side entry point: every target except `image` runs in the Haskell container.
-#
-#   make build
-#   make run MODEL=model-15m ARGS='--temperature 0 --seed 123 "Hi"'
-#   make synth MODEL=model-nano MODE=hierarchical
-#   tools/container.sh <any command>
+# Run everything from the repository root; `make` alone lists the targets.
 
+# Hardware (Haskell/Clash, in the container)
 MODEL ?= model-260k
 MODE  ?= full
 ARGS  ?=
@@ -15,28 +11,84 @@ IMAGE     := openllm-haskell:local
 # model-260k is on by default in openllm.cabal, so switch it off for other models.
 FLAGS := $(if $(filter model-260k,$(MODEL)),-f model-260k,-f $(MODEL) -f -model-260k)
 
-.PHONY: image build run test test-full synth shell
+# Qwen3 model (Python, on the host GPU)
+LLM      ?= gptq-32
+GROUP    ?= 32
+PER_SET  ?= 20
+REVISION := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
 
-image:
+PYTHON  := uv run --project python python
+LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,data/quantized/$(LLM))
+
+.DEFAULT_GOAL := help
+.PHONY: help image build run test test-full synth shell \
+        setup models chat perplexity thinking logits calibration quantize sweep-weights sweep-scales
+
+help: ## List the targets
+	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
+	@echo
+	@echo "LLM is 'original' or a folder in data/quantized/ (default: gptq-32). Examples:"
+	@echo "  make chat LLM=original ARGS=--no-think"
+	@echo "  make thinking LLM=gptq-32 PER_SET=20"
+	@echo "  make run MODEL=model-15m ARGS='--temperature 0 --seed 123 \"Hi\"'"
+	@echo "  make synth MODEL=model-nano MODE=hierarchical"
+
+##@ Qwen3 model (Python)
+
+setup: ## Install the Python packages and download the original model (4 GB)
+	uv sync --project python
+	uv run --project python hf download Qwen/Qwen3-1.7B --revision $(REVISION) --local-dir data/qwen3-1.7b
+
+models: ## List the models you can use as LLM=
+	@test ! -d data/qwen3-1.7b || echo original
+	@test ! -d data/quantized || ls data/quantized
+
+chat: ## Chat with a model (LLM=, ARGS=--no-think)
+	$(PYTHON) python/chat.py --model $(LLM_DIR) $(ARGS)
+
+perplexity: ## Measure perplexity, under a minute (LLM=)
+	$(PYTHON) python/evaluate.py perplexity --model $(LLM_DIR) $(ARGS)
+
+thinking: ## Run the thinking problems, about 45 minutes, resumable (LLM=, PER_SET=)
+	$(PYTHON) python/evaluate.py thinking --model $(LLM_DIR) --per-set $(PER_SET) $(ARGS)
+
+logits: ## Save reference logits in full precision (LLM=)
+	$(PYTHON) python/evaluate.py logits --model $(LLM_DIR) $(ARGS)
+
+calibration: ## Generate the calibration text, about 5 minutes, needed once
+	$(PYTHON) python/calibration.py
+
+quantize: ## Make the 4-bit model gptq-GROUP, about 3 minutes (GROUP=)
+	$(PYTHON) python/gptq.py --group $(GROUP) $(ARGS)
+
+sweep-weights: ## Compare plain 4-bit rounding at several group sizes
+	$(PYTHON) python/sweep_weights.py $(ARGS)
+
+sweep-scales: ## Compare 8-bit encodings of the group scales (LLM=)
+	$(PYTHON) python/sweep_scales.py --model $(LLM_DIR) $(ARGS)
+
+##@ Hardware (Haskell/Clash, in the container)
+
+image: ## Build the container image (first time, or after Dockerfile changes)
 	docker build \
 		--build-arg PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
 		--build-arg USER_UID=$$(id -u) --build-arg USER_GID=$$(id -g) \
 		--tag $(IMAGE) .devcontainer
 
-build:
+build: ## Build the simulator (MODEL=)
 	$(CONTAINER) cabal build exe:openllm $(FLAGS)
 
-run:
+run: ## Run the simulator (MODEL=, ARGS=)
 	$(CONTAINER) cabal run openllm $(FLAGS) -- $(ARGS)
 
-test:
+test: ## Run the fast tests, 2 to 3 minutes
 	$(CONTAINER) make test
 
-test-full:
+test-full: ## Run the full tests on the 260K model
 	$(CONTAINER) make test-full
 
-synth:
+synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 	$(CONTAINER) ./synth.sh $(MODEL) $(MODE)
 
-shell:
+shell: ## Open a shell in the container
 	$(CONTAINER) bash

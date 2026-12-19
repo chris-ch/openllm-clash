@@ -4,6 +4,7 @@ import urllib.request
 from pathlib import Path
 
 import torch
+from safetensors import safe_open
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -24,9 +25,28 @@ SOURCES = {
 
 
 def load(path=ORIGINAL, device="cuda", dtype=torch.bfloat16):
-    tokenizer = AutoTokenizer.from_pretrained(path, padding_side="left")
-    model = AutoModelForCausalLM.from_pretrained(path, dtype=dtype, attn_implementation="sdpa")
+    """Load the original model, or a quantized one from data/quantized/."""
+    path = Path(path)
+    weights = path / "weights.safetensors"
+    source = ORIGINAL if weights.exists() else path
+    tokenizer = AutoTokenizer.from_pretrained(source, padding_side="left")
+    model = AutoModelForCausalLM.from_pretrained(source, dtype=dtype, attn_implementation="sdpa")
+    if weights.exists():
+        apply_quantized(model, weights)
     return tokenizer, model.to(device).eval()
+
+
+@torch.no_grad()
+def apply_quantized(model, path):
+    """Replace every weight matrix by integers * scales."""
+    with safe_open(path, "pt") as f:
+        names = {k.rsplit(".", 1)[0] for k in f.keys()}
+        params = {n: p for n, p in model.named_parameters() if p.dim() == 2}
+        assert names == set(params), names ^ set(params)
+        for name, p in params.items():
+            integers, scales = f.get_tensor(name + ".integers"), f.get_tensor(name + ".scales")
+            group = integers.shape[1] // scales.shape[1]
+            p.copy_(integers * scales.repeat_interleave(group, -1))
 
 
 def fetch(name):

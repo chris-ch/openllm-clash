@@ -134,10 +134,10 @@ The code is in [`python/`](../python/); results and decisions are logged in
 
 1b. Weights
 
-- [ ] Quantise to signed 4 bits without offsets, in groups of 32, 64, 128 and 256
-- [ ] Compare plain rounding with a calibrated method (GPTQ or AWQ), calibrated on the model's own
+- [x] Quantise to signed 4 bits without offsets, in groups of 32, 64, 128 and 256
+- [x] Compare plain rounding with a calibrated method (GPTQ or AWQ), calibrated on the model's own
       thinking output
-- [ ] Compare candidate encodings for the group scale
+- [x] Compare candidate encodings for the group scale
 
 1c. Activations and KV cache
 
@@ -233,7 +233,6 @@ checks should use single layers, or Verilator on the generated Verilog.
 | Decision | Needed by | Default |
 | -------- | --------- | ------- |
 | Process two prompt tokens at once? | Start of phase 2 | No, but keep it possible |
-| Weight group size | End of phase 1 | 32 |
 | Activation format | End of phase 1 | INT8, one scale per vector |
 | Acceptable quality loss | Before judging 1b | Limits listed in phase 1 |
 | Which XC7V2000T board, and its memory | Start of phase 5 | One 64-bit DDR3-1600 channel |

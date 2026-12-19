@@ -2,7 +2,7 @@
 
     uv run python chat.py                    # thinking mode
     uv run python chat.py --no-think
-    uv run python chat.py --model ../data/<quantized model>
+    uv run python chat.py --model ../data/quantized/gptq-32
 
 Type /new to start a new conversation, Ctrl-D to quit.
 """

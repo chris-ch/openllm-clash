@@ -24,20 +24,25 @@ LOGITS_PROMPT = "Explain in two sentences why the sky is blue."
 
 
 @torch.inference_mode()
-def perplexity(args, out):
-    tokenizer, model = load(args.model)
-    ids = tokenizer(wikitext(), return_tensors="pt").input_ids[0]
+def measure_perplexity(model, ids, windows=40, window=2048):
+    """Perplexity over separate windows. `ids` is the tokenized text."""
     total, count = 0.0, 0
-    for w in range(args.windows):
-        window = ids[w * args.window:(w + 1) * args.window].to(model.device)[None]
-        hidden = model.model(window).last_hidden_state[0, :-1]
-        targets = window[0, 1:]
+    for w in range(windows):
+        tokens = ids[w * window:(w + 1) * window].to(model.device)[None]
+        hidden = model.model(tokens).last_hidden_state[0, :-1]
         # The full logits of a window would need over 1 GB.
-        for h, t in zip(hidden.split(256), targets.split(256)):
+        for h, t in zip(hidden.split(256), tokens[0, 1:].split(256)):
             logits = model.lm_head(h).float()
             total += torch.nn.functional.cross_entropy(logits, t, reduction="sum").item()
             count += len(t)
-    result = dict(perplexity=math.exp(total / count), tokens=count,
+    return math.exp(total / count), count
+
+
+def perplexity(args, out):
+    tokenizer, model = load(args.model)
+    ids = tokenizer(wikitext(), return_tensors="pt").input_ids[0]
+    value, count = measure_perplexity(model, ids, args.windows, args.window)
+    result = dict(perplexity=value, tokens=count,
                   window=args.window, windows=args.windows, text="wikitext-2-raw-v1 test")
     (out / "perplexity.json").write_text(json.dumps(result, indent=2) + "\n")
     print(result)

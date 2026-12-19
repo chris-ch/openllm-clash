@@ -8,6 +8,7 @@ The work itself is planned in [qwen3-plan.md](qwen3-plan.md); the scripts are in
 | Model | Perplexity | GSM8K | MATH-500 | Ran out of tokens | Mean tokens |
 | ----- | ---------- | ----- | -------- | ----------------- | ----------- |
 | Original, 16-bit | 15.24 | 19 of 20 | 14 of 20 | 6 of 40 | 3,584 |
+| 4-bit weights (GPTQ, groups of 32) | 16.15 | 17 of 20 | 15 of 20 | 6 of 40 | 3,416 |
 
 Target for the quantized model: perplexity at most 16.0 (5% above the original), with no clear drop in
 accuracy and no clear rise in answers that run out of tokens.
@@ -19,6 +20,8 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | Thinking mode is required | Project requirement |
 | 2026-12-19 | Quantise the original model ourselves | No published checkpoint fits; see the [comparison](#published-4-bit-checkpoints) |
 | 2026-12-19 | Context of 8,192 tokens, configurable | Thinking answers often exceed 4,096; see the [baseline](#baseline-original-model) |
+| 2026-12-19 | 4-bit weights in groups of 32, calibrated with GPTQ | Same thinking scores as the original within noise; see [4-bit weights](#4-bit-weights) |
+| 2026-12-19 | 8-bit linear group scales with one power of two per matrix | As good as the alternatives, and the simplest in hardware |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints
@@ -78,3 +81,91 @@ size for weights and activations means one combined scale per group in hardware.
 
 **How far to trust this:** 20 problems per set is a quick check. A difference of one or two answers
 means nothing, and the final formats need a larger set.
+
+## 4-bit weights
+
+2026-12-19, step 1b. Integers from -8 to 7 without offsets, with exact scales except
+where noted. Activations and KV cache are still 16-bit. The original scores 15.24; the target is 16.0.
+
+### Plain rounding
+
+| Group size | Scale from the largest value | Scale with the least squared error |
+| ---------- | ---------------------------- | ---------------------------------- |
+| 32 | 19.42 | 19.65 |
+| 64 | 20.59 | 19.60 |
+| 128 | 20.22 | 21.53 |
+| 256 | 21.63 | 28.71 |
+
+Quantizing one part only, scale from the largest value:
+
+| Part | Groups of 32 | Groups of 256 |
+| ---- | ------------ | ------------- |
+| Embedding / output | 15.75 | 16.23 |
+| Layers | 18.75 | 19.89 |
+
+- Plain rounding misses the target at every group size, and most of the loss comes from the layers.
+- A smaller rounding error does not mean a better model: with groups of 256 the least-error scale has the
+  lower error and a much worse perplexity. It clips the largest weights, which seem to matter most.
+
+### Calibrated rounding (GPTQ)
+
+Embedding rounded plainly, layers calibrated on 61,440 tokens of the original model's thinking output.
+
+| Group size | Perplexity | Above the original |
+| ---------- | ---------- | ------------------ |
+| 32 | 16.15 | 5.9% |
+| 64 | 16.95 | 11.2% |
+| 128 | 18.02 | 18.3% |
+| 256 | 19.87 | 30.4% |
+
+- Calibration recovers most of the loss with groups of 32. It helps less as groups grow, so the larger
+  groups that would simplify the hardware cost too much quality with this method.
+- Calibrating the embedding as an output matrix made things worse (17.11 with groups of 32). It is also the
+  input lookup table, which that calibration ignores.
+- Two other settings with groups of 32 did not help: least-error scales for the embedding (16.15) and 5%
+  damping (16.59).
+
+**Method.** The calibration text is 24 maths problems from the end of the two test sets and 12 general
+questions, answered by the original model. None of them is in the thinking test. Damping is 1% and the
+scale of each group is chosen to minimise the error weighted by how much each input varies. The saved
+integers and scales reload to the same perplexity.
+
+### Thinking problems
+
+Groups of 32 with GPTQ, exact scales, on the same 40 problems and settings as the baseline.
+
+| | Original | 4-bit weights |
+| - | -------- | ------------- |
+| GSM8K correct | 19 of 20 | 17 of 20 |
+| MATH-500 correct | 14 of 20 | 15 of 20 |
+| Ran out of tokens | 6 of 40 | 6 of 40 |
+| Mean tokens | 3,584 | 3,416 |
+
+- **No clear loss: 32 of 40 against 33.** The two models gave a different verdict on three problems: the
+  4-bit model lost two that the original solved, and solved one that the original did not.
+- **It does not run out of tokens more often.** Five of its six unfinished problems are the ones the
+  original did not finish either.
+- With 40 problems this can only rule out a large drop. A loss of a few percent would not show.
+
+### Encoding of the group scales
+
+The same GPTQ result with its scales rounded to 8 bits afterwards. Within a matrix, the largest scale is
+typically 41 times the smallest, and 225 times at worst.
+
+| Encoding | Perplexity |
+| -------- | ---------- |
+| Exact | 16.15 |
+| Integer 0-255, one power of two per matrix (as in the size specification) | 16.25 |
+| Integer 0-255, any multiplier per matrix | 16.11 |
+| 3 exponent and 5 mantissa bits | 16.22 |
+| 4 exponent and 4 mantissa bits | 16.08 |
+
+The differences are too small to rank them, so we keep the simplest: integers with a power of two per
+matrix. The thinking problems were not repeated with rounded scales.
+
+### Where this leaves the 5% limit
+
+Perplexity is 5.9% above the original, or 6.6% with 8-bit scales, so it slightly misses the proposed 5%
+limit while the thinking scores hold up. INT8 activations and KV cache will add to it. The limit should be
+reviewed at the end of step 1c, together with a larger set of thinking problems. Options if quality
+falls short: more calibration text, or an 8-bit embedding, which costs about 150 MB and some speed.
