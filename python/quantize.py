@@ -40,6 +40,26 @@ def quantize_groups(weight, group, method):
     return (w / scale).round().clamp(lowest, 7).view(rows, columns), scale[..., 0]
 
 
+def encode_scales(scales, kind):
+    """Round the scales of one matrix to 8 bits; sweep_scales.py describes the encodings."""
+    top = scales.max()
+    if kind == "exact":
+        return scales
+    if kind == "linear":
+        unit = 2.0 ** torch.ceil(torch.log2(top / 255))
+        return (scales / unit).round().clamp(1, 255) * unit
+    if kind == "linear-free":
+        unit = top / 255
+        return (scales / unit).round().clamp(1, 255) * unit
+    exponent_bits, mantissa_bits = map(int, kind.removeprefix("float-").split("."))
+    steps = 2 ** mantissa_bits
+    exponent = torch.floor(torch.log2(scales))
+    value = (scales / 2 ** exponent * steps).round() / steps * 2 ** exponent
+    highest = torch.floor(torch.log2(value.max()))
+    lowest = highest - 2 ** exponent_bits + 1
+    return value.clamp_min(2.0 ** lowest)
+
+
 def fake_quantize(weight, group, method):
     """The weights as the quantized model sees them, in the original data type."""
     integers, scales = quantize_groups(weight, group, method)

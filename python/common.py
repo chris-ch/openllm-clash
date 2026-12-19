@@ -24,27 +24,39 @@ SOURCES = {
 }
 
 
-def load(path=ORIGINAL, device="cuda", dtype=torch.bfloat16):
-    """Load the original model, or a quantized one from data/quantized/."""
+def load(path=ORIGINAL, device="cuda", dtype=torch.bfloat16, scales="exact"):
+    """Load the original model, quantized weights from data/quantized/, or a file from formats/.
+
+    A formats file names the weights and the other number formats to simulate.
+    """
     path = Path(path)
+    if path.suffix == ".json":
+        from int8 import enable
+        formats = json.loads(path.read_text())
+        source = DATA / "quantized" / formats.pop("weights")
+        tokenizer, model = load(source, device, dtype, scales=formats.pop("scales"))
+        enable(model, **formats)
+        return tokenizer, model
     weights = path / "weights.safetensors"
     source = ORIGINAL if weights.exists() else path
     tokenizer = AutoTokenizer.from_pretrained(source, padding_side="left")
     model = AutoModelForCausalLM.from_pretrained(source, dtype=dtype, attn_implementation="sdpa")
     if weights.exists():
-        apply_quantized(model, weights)
+        apply_quantized(model, weights, scales)
     return tokenizer, model.to(device).eval()
 
 
 @torch.no_grad()
-def apply_quantized(model, path):
+def apply_quantized(model, path, encoding):
     """Replace every weight matrix by integers * scales."""
+    from quantize import encode_scales
     with safe_open(path, "pt") as f:
         names = {k.rsplit(".", 1)[0] for k in f.keys()}
         params = {n: p for n, p in model.named_parameters() if p.dim() == 2}
         assert names == set(params), names ^ set(params)
         for name, p in params.items():
             integers, scales = f.get_tensor(name + ".integers"), f.get_tensor(name + ".scales")
+            scales = encode_scales(scales, encoding)
             group = integers.shape[1] // scales.shape[1]
             p.copy_(integers * scales.repeat_interleave(group, -1))
 

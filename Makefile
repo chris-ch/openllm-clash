@@ -18,16 +18,17 @@ PER_SET  ?= 20
 REVISION := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
 
 PYTHON  := uv run --project python python
-LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,data/quantized/$(LLM))
+# A file in python/formats/ wins over a folder in data/quantized/.
+LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
 .PHONY: help image build run test test-full synth shell \
-        setup models chat perplexity thinking logits calibration quantize sweep-weights sweep-scales
+        setup models chat perplexity thinking logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
-	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
+	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
 	@echo
-	@echo "LLM is 'original' or a folder in data/quantized/ (default: gptq-32). Examples:"
+	@echo "LLM is one of the names from 'make models' (default: $(LLM)). Examples:"
 	@echo "  make chat LLM=original ARGS=--no-think"
 	@echo "  make thinking LLM=gptq-32 PER_SET=20"
 	@echo "  make run MODEL=model-15m ARGS='--temperature 0 --seed 123 \"Hi\"'"
@@ -41,6 +42,7 @@ setup: ## Install the Python packages and download the original model (4 GB)
 
 models: ## List the models you can use as LLM=
 	@test ! -d data/qwen3-1.7b || echo original
+	@basename -s .json python/formats/*.json
 	@test ! -d data/quantized || ls data/quantized
 
 chat: ## Chat with a model (LLM=, ARGS=--no-think)
@@ -66,6 +68,9 @@ sweep-weights: ## Compare plain 4-bit rounding at several group sizes
 
 sweep-scales: ## Compare 8-bit encodings of the group scales (LLM=)
 	$(PYTHON) python/sweep_scales.py --model $(LLM_DIR) $(ARGS)
+
+sweep-int8: ## Compare INT8 formats for activations and KV cache
+	$(PYTHON) python/sweep_int8.py
 
 ##@ Hardware (Haskell/Clash, in the container)
 

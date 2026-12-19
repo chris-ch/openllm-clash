@@ -9,6 +9,7 @@ The work itself is planned in [qwen3-plan.md](qwen3-plan.md); the scripts are in
 | ----- | ---------- | ----- | -------- | ----------------- | ----------- |
 | Original, 16-bit | 15.24 | 19 of 20 | 14 of 20 | 6 of 40 | 3,584 |
 | 4-bit weights (GPTQ, groups of 32) | 16.15 | 17 of 20 | 15 of 20 | 6 of 40 | 3,416 |
+| 4-bit weights with 8-bit scales, INT8 activations and KV cache (`w4a8`) | 16.29 | 15 of 20 | 15 of 20 | 6 of 40 | 3,580 |
 
 Target for the quantized model: perplexity at most 16.0 (5% above the original), with no clear drop in
 accuracy and no clear rise in answers that run out of tokens.
@@ -22,6 +23,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | Context of 8,192 tokens, configurable | Thinking answers often exceed 4,096; see the [baseline](#baseline-original-model) |
 | 2026-12-19 | 4-bit weights in groups of 32, calibrated with GPTQ | Same thinking scores as the original within noise; see [4-bit weights](#4-bit-weights) |
 | 2026-12-19 | 8-bit linear group scales with one power of two per matrix | As good as the alternatives, and the simplest in hardware |
+| 2026-12-19 | INT8 activations, Q, K and V with one scale per vector; provisional | Finer scales did not help, but thinking scores need a [larger test](#thinking-problems-with-int8) |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints
@@ -169,3 +171,49 @@ Perplexity is 5.9% above the original, or 6.6% with 8-bit scales, so it slightly
 limit while the thinking scores hold up. INT8 activations and KV cache will add to it. The limit should be
 reviewed at the end of step 1c, together with a larger set of thinking problems. Options if quality
 falls short: more calibration text, or an 8-bit embedding, which costs about 150 MB and some speed.
+
+## INT8 activations and KV cache
+
+2026-12-19, step 1c. On top of the 4-bit weights with 8-bit scales (16.25). Integers from -127 to 127; the
+INT8 scales themselves are still exact. Rounded values: the input of all 197 matrices, and every query, key
+and value vector (128 elements, one scale each) after the rotary encoding.
+
+| INT8 applied to | Perplexity |
+| --------------- | ---------- |
+| Nothing | 16.25 |
+| KV cache | 16.35 |
+| KV cache and queries | 16.39 |
+| Activations, one scale per vector | 16.14 |
+| Activations, one scale per 256 values | 16.27 |
+| Activations, one scale per 32 values | 16.24 |
+| Everything, one scale per vector | **16.29** |
+| Everything, one scale per 256 values | 16.44 |
+| Everything, one scale per 32 values | 16.40 |
+
+- **INT8 costs almost nothing in perplexity.** The differences between the activation formats are too small to rank, so
+  we take the simplest: one scale per vector, as the size specification assumes.
+- Checked: every matrix input has at most 255 distinct values, padded batches and cached decoding give the
+  same result as a single full pass, and 4-bit activations ruin the model, as they should.
+
+### Thinking problems with INT8
+
+Everything in INT8 with one scale per vector (`w4a8`), on the same 40 problems and settings.
+
+| | Original | 4-bit weights, exact scales | `w4a8` |
+| - | -------- | --------------------------- | ------ |
+| GSM8K correct | 19 of 20 | 17 of 20 | 15 of 20 |
+| MATH-500 correct | 14 of 20 | 15 of 20 | 15 of 20 |
+| Total correct | 33 of 40 | 32 of 40 | 30 of 40 |
+| Ran out of tokens | 6 of 40 | 6 of 40 | 6 of 40 |
+| Mean tokens | 3,584 | 3,416 | 3,580 |
+
+- **Not settled.** Against the original, `w4a8` lost four problems and gained one. That is within chance for
+  40 problems, but all four losses are in GSM8K, where the score fell at each step. A real loss is possible.
+- **Which change is responsible is unknown.** `w4a8` adds both the 8-bit group scales and INT8 to the
+  4-bit model, and answers are sampled, so single verdicts can flip by chance.
+- It does not run out of tokens more often.
+- **Next:** repeat all three models on a larger set, mostly GSM8K, before the formats are final. That also
+  decides whether the 5% perplexity limit, which `w4a8` misses at 6.9%, should change.
+
+The first 6 problems ran with code that rounded the whole KV cache again at every token; the rest round each
+entry once, when it is stored, as the hardware will. Perplexity is the same with both.

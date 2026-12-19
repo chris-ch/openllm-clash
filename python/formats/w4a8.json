@@ -1,0 +1,1 @@
+{"weights": "gptq-32", "scales": "linear", "activations": 0, "queries": true, "kv": true}

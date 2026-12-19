@@ -157,6 +157,6 @@ if __name__ == "__main__":
     parser.add_argument("--context", type=int, default=CONTEXT)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    out = DATA / "results" / (args.name or args.model.resolve().name)
+    out = DATA / "results" / (args.name or args.model.resolve().name.removesuffix(".json"))
     out.mkdir(parents=True, exist_ok=True)
     {"perplexity": perplexity, "thinking": thinking, "logits": logits}[args.what](args, out)

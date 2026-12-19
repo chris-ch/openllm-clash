@@ -141,9 +141,11 @@ The code is in [`python/`](../python/); results and decisions are logged in
 
 1c. Activations and KV cache
 
-- [ ] Model the INT8 KV cache
-- [ ] Model INT8 activations with one scale per vector, per 256 and per 32 elements; if still too coarse,
+- [x] Model the INT8 KV cache
+- [x] Model INT8 activations with one scale per vector, per 256 and per 32 elements; if still too coarse,
       16-bit activations
+- [ ] Repeat the thinking problems on a larger set, mostly GSM8K, for the original, 4-bit and INT8 models:
+      30 of 40 against 33 is too close to call ([results](qwen3-results.md#thinking-problems-with-int8))
 
 1d. Exact integer model
 
