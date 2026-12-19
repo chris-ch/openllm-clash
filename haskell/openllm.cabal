@@ -2,9 +2,9 @@ cabal-version:  3.4
 
 name:           openllm
 version:        0.1.0.0
-description:    Please see the README on GitHub at <https://github.com/chris-ch/llama2.clash#readme>
-homepage:       https://github.com/chris-ch/llama2.clash#readme
-bug-reports:    https://github.com/chris-ch/llama2.clash/issues
+description:    Please see the README on GitHub at <https://github.com/chris-ch/openllm-clash#readme>
+homepage:       https://github.com/chris-ch/openllm-clash#readme
+bug-reports:    https://github.com/chris-ch/openllm-clash/issues
 author:         Christophe Alexandre
 maintainer:     christophe.alexandre@pm.me
 category:       LLM
@@ -15,7 +15,7 @@ build-type:     Simple
 
 source-repository head
   type: git
-  location: https://github.com/chris-ch/llama2.clash
+  location: https://github.com/chris-ch/openllm-clash
 
 -- Define flags for model sizes
 flag model-260k

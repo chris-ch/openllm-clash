@@ -238,8 +238,8 @@ checks should use single layers, or Verilator on the generated Verilog.
 | Which XC7V2000T board, and its memory | Start of phase 5 | One 64-bit DDR3-1600 channel |
 | Host link | Start of phase 5 | PCIe |
 
-## Branch rules
+## Compatibility rules
 
-- Work happens on `qwen3-1.7b`. The Llama 2 configurations keep working until phase 4 is done, because
-  their tests are the reference for phases 2 and 3.
+- The Llama 2 configurations keep working until phase 4 is done, because their tests are the
+  reference for phases 2 and 3.
 - Renaming the `LLaMa2.*` modules waits until after phase 4, to keep diffs readable.

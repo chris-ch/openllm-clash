@@ -1,10 +1,14 @@
-## llama2.clash
+# OpenLLM Clash
 
 __WORK IN PROGRESS__
 
-> **Branch `qwen3-1.7b`:** this branch adapts the design to run **Qwen3-1.7B** with 4-bit weights,
-> INT8 activations and KV cache, and an 8K context. The RTL still implements Llama 2 for now. See the
-> [implementation plan](doc/qwen3-plan.md) and [size specification](doc/qwen3-sizes.md).
+Open large language models on an FPGA, written in Haskell and compiled to Verilog with
+[Clash](https://clash-lang.org/). The first target is **Qwen3-1.7B**, with thinking mode, 4-bit weights,
+INT8 activations and KV cache, and an 8K context. See the [implementation plan](doc/qwen3-plan.md) and
+[size specification](doc/qwen3-sizes.md).
+
+> **Status:** the hardware description still implements **Llama 2**, which is the starting point for
+> the Qwen3 design. Everything below describes that working Llama 2 version.
 
 <p align="center">
   <a href="https://github.com/QwenLM/Qwen3"><img src="assets/logo_qwen3.png" width="400" alt="Qwen3 logo"></a>
@@ -15,13 +19,18 @@ __WORK IN PROGRESS__
   This project is not affiliated with or endorsed by the Qwen team.</sub>
 </p>
 
-A **Haskell/Clash** implementation of the **Llama 2** decoder, inspired by Andrej Karpathy’s minimalist pure C reference [llama2.c](https://github.com/karpathy/llama2.c).
+## Background
 
-This repository started after I first ported `llama2.c` to plain Haskell in [llama2.hs](https://github.com/chris-ch/llama2.hs). That migration naturally led to the next question:
+This project continues [llama2.clash](https://github.com/chris-ch/llama2.clash), a Haskell/Clash
+implementation of the Llama 2 decoder inspired by Andrej Karpathy’s minimalist pure C reference
+[llama2.c](https://github.com/karpathy/llama2.c). That project started after I first ported `llama2.c`
+to plain Haskell in [llama2.hs](https://github.com/chris-ch/llama2.hs), which naturally led to the next
+question:
 
 > *What would it look like to push the same architecture all the way into hardware description with Clash?*
 
-`llama2.clash` is the result: an experiment in expressing a transformer decoder in idiomatic Haskell while keeping it synthesizable to Verilog via [Clash](https://clash-lang.org/).
+It showed that a transformer decoder can be expressed in idiomatic Haskell and still be synthesized to
+Verilog. This repository keeps its full history.
 
 Although the project is exploratory, it also has practical value as a **hardware/software co-design reference** for transformer inference. It provides a concrete way to study:
 

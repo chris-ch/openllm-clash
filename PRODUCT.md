@@ -1,6 +1,6 @@
 # Product
 
-Branch `qwen3-1.7b`: the product target is now **Qwen3-1.7B**. Work is planned in
+The first product target is **Qwen3-1.7B**, with thinking mode. Work is planned in
 [doc/qwen3-plan.md](doc/qwen3-plan.md), and all sizes are in
 [doc/qwen3-sizes.md](doc/qwen3-sizes.md).
 
@@ -8,9 +8,9 @@ Branch `qwen3-1.7b`: the product target is now **Qwen3-1.7B**. Work is planned i
 
 - Toolchain: Clash 1.8.2, GHC 9.8.4
 - Model: Qwen3-1.7B
-- Context: 4k tokens
+- Context: 8k tokens
 - Weights: 4-bit, groups of 32 with one scale per group (~0.9 GB)
-- KV cache: INT8 in DRAM, 224 MiB plus scales at full context
+- KV cache: INT8 in DRAM, 448 MiB plus scales at full context
 - Activations: INT8 at the multipliers, 32-bit hidden state between layers
 - Compute: one shared engine with 256 multipliers, plus a 128-multiplier unit for V
 - Memory access: one 512-bit AXI port, bursts of at most 64 beats (4 KiB)
@@ -18,7 +18,7 @@ Branch `qwen3-1.7b`: the product target is now **Qwen3-1.7B**. Work is planned i
 
 **Performance target** (estimates, one 64-bit DDR3-1600 channel)
 
-- Generation: 11 tokens/s with an empty context, 9 tokens/s at 4k
+- Generation: 11 tokens/s with an empty context, 9 tokens/s at 4k, 7 tokens/s at 8k
 - Wait before the first output token: 7 s for a 100-token prompt, 77 s for 1,000 tokens
 - Minimum clock: 160 MHz
 
