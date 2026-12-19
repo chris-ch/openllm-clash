@@ -217,3 +217,51 @@ Everything in INT8 with one scale per vector (`w4a8`), on the same 40 problems a
 
 The first 6 problems ran with code that rounded the whole KV cache again at every token; the rest round each
 entry once, when it is stored, as the hardware will. Perplexity is the same with both.
+
+## Device choice and use of block RAM
+
+2026-12-19. Exploration only: nothing is decided or synthesised. Device figures are from AMD's DS180 v2.6.1.
+
+| | XC7V2000T (current) | XC7VX1140T | XC7VX690T |
+| - | ------------------ | ---------- | --------- |
+| LUTs | 1,221,600 | 712,000 | 433,200 |
+| DSP slices | 2,160 | 3,360 | 3,600 |
+| BRAM36 | 1,292 (5.95 MB) | 1,880 (8.66 MB) | 1,470 (6.77 MB) |
+| Dies | 4 | 4 | 1 |
+| PCIe | Gen 2 x8 | Gen 3 x8 | Gen 3 x8 |
+
+- **The device does not set the speed; memory bandwidth does.** With one DDR3-1600 channel all three give
+  the same 7 to 11 tokens/s. Two channels give 14 to 21.
+- **Block RAM cannot replace DRAM.** On the XC7VX1140T all of it holds under 1% of the weights, or the KV
+  cache of about 130 tokens. One layer of weights is 26.8 MB.
+- **Block RAM can buy speed by sharing each read.** Weights read once can serve several token positions if
+  their vectors are kept on chip. Prompts can always use this; generation can if later tokens are guessed.
+- **Board:** we found none with the XC7VX1140T. AMD's VC709 has an XC7VX690T and two DDR3 modules.
+
+### Guessing by lookup
+
+Guess the next tokens by copying what followed the last occurrence of the latest tokens, then check them all
+in one pass. Output quality is unchanged. Replay of the 34 finished `w4a8` thinking answers (`make lookup`):
+
+| Match | Guess up to | Tokens per pass | Positions per pass |
+| ----- | ----------- | --------------- | ------------------ |
+| 2 tokens | 3 | 1.59 | 2.8 |
+| 2 tokens | 7 | 1.74 | 4.8 |
+| 2 tokens | 15 | 1.79 | 9.0 |
+| 3 tokens | 7 | 1.58 | 3.4 |
+| 4 tokens | 7 | 1.44 | 2.5 |
+
+Eight positions per pass is a good size. The rate is for maths reasoning; other text may repeat less.
+
+Rough effect of eight positions, if the engine keeps up with memory and the vector unit stays at 4 lanes:
+
+| | One channel | One channel, 8 positions | Two channels, 8 positions |
+| - | ----------- | ------------------------ | ------------------------- |
+| Tokens/s, empty to full context | 10.9 to 7.2 | 18 to 12 | 35 to 24 |
+| 1,000-token prompt | 77 s | 11 s | 6 s |
+
+Cost for one channel: about 1,700 DSPs and 260 BRAM36. That is 51% of the DSPs of the XC7VX1140T and 79% of
+the XC7V2000T's, unless some multipliers are built from LUTs. Two channels need about twice the multipliers.
+
+**Also noticed:** sampling keeps only the 20 largest logits, so the planned buffer for all 151,936 logits
+(75 BRAM36, over half of the block RAM estimate) could become a 20-entry sorted list.

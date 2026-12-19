@@ -23,7 +23,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 
 .DEFAULT_GOAL := help
 .PHONY: help image build run test test-full synth shell \
-        setup models chat perplexity thinking overnight compare logits calibration quantize sweep-weights sweep-scales sweep-int8
+        setup models chat perplexity thinking overnight compare lookup logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -63,6 +63,9 @@ overnight: ## 100 more GSM8K problems on all three models, 3 to 4 hours, resumab
 
 compare: ## Compare the thinking scores of the three models so far
 	@$(PYTHON) python/compare.py qwen3-1.7b gptq-32 w4a8
+
+lookup: ## Tokens per pass if repeated text is guessed, from saved answers
+	$(PYTHON) python/lookup.py $(ARGS)
 
 logits: ## Save reference logits in full precision (LLM=)
 	$(PYTHON) python/evaluate.py logits --model $(LLM_DIR) $(ARGS)
