@@ -78,21 +78,35 @@ def thinking(args, out):
     rows = [json.loads(line) for line in open(path)] if path.exists() else []
     wanted = problems(args.per_set)
     done = {r["id"] for r in rows}
-    todo = [p for p in wanted if p["id"] not in done]
+    todo = [dict(p, index=i) for i, p in enumerate(wanted) if p["id"] not in done]
     if todo:
         tokenizer, model = load(args.model)
         stops = set(model.generation_config.eos_token_id)
-    for start in range(0, len(todo), args.batch):
-        batch = todo[start:start + args.batch]
+    queue = [todo[i:i + args.batch] for i in range(0, len(todo), args.batch)]
+    finished = 0
+    while queue:
+        batch = queue.pop(0)
         prompts = [tokenizer.apply_chat_template(
             [{"role": "user", "content": p["question"] + INSTRUCTION}],
             tokenize=False, add_generation_prompt=True, enable_thinking=True) for p in batch]
         inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
         length = inputs.input_ids.shape[1]
-        torch.manual_seed(args.seed + start)
+        torch.manual_seed(args.seed + batch[0]["index"])
         began = time.time()
-        generated = model.generate(**inputs, max_new_tokens=args.context - length,
-                                   **THINKING_SAMPLING)[:, length:].tolist()
+        try:
+            generated = model.generate(**inputs, max_new_tokens=args.context - length,
+                                       **THINKING_SAMPLING)[:, length:].tolist()
+        except torch.OutOfMemoryError:
+            generated = None
+        if generated is None:  # handled outside the except block, which would keep the cache alive
+            torch.cuda.empty_cache()
+            if len(batch) == 1:
+                raise SystemExit("Out of GPU memory with a single problem; close other GPU programs.")
+            half = len(batch) // 2
+            queue[:0] = [batch[:half], batch[half:]]
+            print(f"out of memory, retrying {len(batch)} problems as {half} + {len(batch) - half}",
+                  flush=True)
+            continue
         seconds = time.time() - began
         with open(path, "a") as f:
             for p, tokens in zip(batch, generated):
@@ -104,7 +118,8 @@ def thinking(args, out):
                            tokens=len(tokens) if end is None else end, text=text)
                 rows.append(row)
                 f.write(json.dumps(row) + "\n")
-        print(f"{start + len(batch)}/{len(todo)}  {seconds:.0f}s  {len(generated[0])} steps  "
+        finished += len(batch)
+        print(f"{finished}/{len(todo)}  {seconds:.0f}s  {len(generated[0])} steps  "
               + " ".join(f"{r['id']}:{'ok' if r['correct'] else 'WRONG'}"
                          for r in rows[-len(batch):]), flush=True)
     ids = {p["id"] for p in wanted}
@@ -133,7 +148,7 @@ if __name__ == "__main__":
     parser.add_argument("--windows", type=int, default=40)
     parser.add_argument("--window", type=int, default=2048)
     parser.add_argument("--per-set", type=int, default=20)
-    parser.add_argument("--batch", type=int, default=4, help="4 full contexts fit in 8 GB")
+    parser.add_argument("--batch", type=int, default=3, help="3 full contexts fit in 8 GB")
     parser.add_argument("--context", type=int, default=CONTEXT)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()

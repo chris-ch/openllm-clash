@@ -125,11 +125,12 @@ ourselves rather than start from a published 4-bit checkpoint:
   but was trained without thinking mode. Its INT8 rules are our starting point: one activation scale per
   256 elements, one KV scale per 128-element head vector.
 
-The code is in [`python/`](../python/).
+The code is in [`python/`](../python/); results and decisions are logged in
+[qwen3-results.md](qwen3-results.md).
 
 1a. Baseline
 
-- [ ] Run the original model; record reference logits, perplexity and thinking-mode accuracy
+- [x] Run the original model; record reference logits, perplexity and thinking-mode accuracy
 
 1b. Weights
 

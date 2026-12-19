@@ -4,8 +4,8 @@ __WORK IN PROGRESS__
 
 Open large language models on an FPGA, written in Haskell and compiled to Verilog with
 [Clash](https://clash-lang.org/). The first target is **Qwen3-1.7B**, with thinking mode, 4-bit weights,
-INT8 activations and KV cache, and an 8K context. See the [implementation plan](doc/qwen3-plan.md) and
-[size specification](doc/qwen3-sizes.md).
+INT8 activations and KV cache, and an 8K context. See the [implementation plan](doc/qwen3-plan.md),
+[size specification](doc/qwen3-sizes.md) and [results so far](doc/qwen3-results.md).
 
 > **Status:** the hardware description still implements **Llama 2**, which is the starting point for
 > the Qwen3 design. Everything below describes that working Llama 2 version.

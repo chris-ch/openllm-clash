@@ -18,3 +18,5 @@ Models, test sets and results are kept in `data/`, which git ignores.
 
 Thinking answers are sampled with the settings Qwen recommends, so a score on a few dozen problems is
 noisy: compare models on the same problems, and treat differences of a few answers as no difference.
+
+Results and what we concluded from them are in [doc/qwen3-results.md](../doc/qwen3-results.md).
