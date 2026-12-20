@@ -5,9 +5,12 @@ import qualified Data.List as L
 import Data.Maybe (catMaybes, isJust)
 import OpenLLM.Board.Axi
 import OpenLLM.Board.MemoryPorts
+import OpenLLM.Board.MemoryTest
+import OpenLLM.Board.RegisterMap (Operation(..), TestRegister(..), testAddress)
 import OpenLLM.Board.Registers
 import OpenLLM.Candidates (Candidate(..))
 import OpenLLM.Engine.Engine (Beat)
+import OpenLLM.Transformer.Layout (keyScalesAt, keysAt, valueScalesAt, valuesAt)
 import OpenLLM.Transformer.Reader (Burst(..))
 import OpenLLM.Transformer.Transformer
 import Test.Hspec
@@ -160,7 +163,31 @@ spec = describe "Board" $ do
       (values P.!! 7) `shouldSatisfy` (\c -> c >= 200 && c <= 203)
       P.drop 10 values `shouldBe` [0x4F4C4C4D, 2, 0, 5, 151935] P.++ P.concatMap candidateWords [1 .. 4]
 
-data Action = Writing (BitVector 12) (BitVector 32) | Reading (BitVector 12) | Pause Int
+  describe "memory test" $ do
+    let place name = testAddress name ++# 0 :: BitVector 12
+        run operation from n = [ Writing (place TestOperation) (P.fromIntegral (P.fromEnum operation)), Writing (place TestImage) 0x812345
+                               , Writing (place TestFirst) from, Writing (place TestCount) n, Writing (place TestSeed) 0x9E3779B9
+                               , Writing (place TestControl) 1, Interrupt ]
+        counts = P.map (Reading . place) [TestStatus, TestBeats, TestWrong, TestSum]
+        words' b = unpack b :: Vec 16 (BitVector 32)
+        sumOf = P.sum . P.concatMap (toList . words')
+
+    it "fills memory with the pattern" $ do
+      let (values, writes) = testResults (run Fill 70 50 P.++ counts)
+          expected = [ (0x812345 * 4096 + a * 64 + 16 * i, P.fromInteger (toInteger (patternAt 0x9E3779B9 (P.fromInteger a)) `div` 2 P.^ (128 * i)), maxBound)
+                     | a <- [70 .. 119], i <- [0 .. 3] ]
+      values `shouldBe` [2, 0, 0, 0]
+      (writes == expected) `shouldBe` True
+
+    it "counts, compares and adds up what it reads, several times in a row" $ do
+      let (values, _) = testResults (run ReadRange 70 300 P.++ counts P.++ run ReadRange 5 1 P.++ counts P.++ run ReadCache 9 37 P.++ counts)
+          cacheBeats = P.concat [ [a | p <- [0, 32], a <- (scales + 9 * 256 + p `div` 32) : [vectors + 9 * 16384 + 2 * p .. vectors + 9 * 16384 + 2 * P.min 37 (p + 31) + 1]]
+                                | (scales, vectors) <- [(keyScalesAt, keysAt), (valueScalesAt, valuesAt)] ]
+          beatsAt = P.map (beatAt 0x812345 . toInteger)
+      values `shouldBe` [2, 300, 300, sumOf (beatsAt [70 .. 369]), 2, 1, 1, sumOf (beatsAt [5 :: Int])
+                        , 2, 156, 0, sumOf (beatsAt cacheBeats)]
+
+data Action = Writing (BitVector 12) (BitVector 32) | Reading (BitVector 12) | Pause Int | Interrupt
   deriving (Generic, NFDataX, Show)
 
 -- | Runs the script on the bus with a model that is busy for 200 cycles and takes 50 beats. The values read, the
@@ -174,18 +201,41 @@ busResults list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- r
    where
     (out, start, image, _) = registers bus ((/= 0) <$> left) ((> 150) <$> left) (pure (PortErrors False False)) (pure list)
     left = register (0 :: Int) ((\s n -> if isJust s then 200 else P.max 0 (n - 1)) <$> start <*> left)
-    -- Address and data are offered until accepted; the address of a write comes one cycle after its data.
-    state = register (script, 0 :: Int, False) (nextState <$> out <*> state)
-    nextState LiteOut{..} (s, n, asked) = case s of
-      [] -> ([], 0, False)
-      Pause k : rest | n == k -> (rest, 0, False)
-                     | otherwise -> (s, n + 1, False)
-      Writing _ _ : rest | liteBvalid -> (rest, 0, False)
-                     | otherwise -> (s, n + 1, asked || (liteAwready && liteWready))
-      Reading _ : rest | liteRvalid && n > 12 -> (rest, 0, False)  -- the answer has to wait for a while
-                   | otherwise -> (s, n + 1, asked || liteArready)
-    bus = (\o (s, n, asked) -> let idle = LiteIn 0 False 0 15 False True 0 False False in case s of
-      Writing a v : _ | not asked && not (liteBvalid o) -> idle { liteAwaddr = a, liteAwvalid = n > 0, liteWdata = v, liteWvalid = True }
-      Reading a : _ -> idle { liteAraddr = if asked then 0 else a, liteArvalid = not asked, liteRready = n > 12 }
-      _ -> idle) <$> out <*> state
-    got = (\o b -> if liteRvalid o && liteRready b then Just (liteRdata o) else Nothing) <$> out <*> bus
+    (bus, got) = processor script (pure False) out
+
+-- | Performs the actions on the register bus: its signals, and the values read.
+processor :: HiddenClockResetEnable dom => [Action] -> Signal dom Bool -> Signal dom LiteOut -> (Signal dom LiteIn, Signal dom (Maybe (BitVector 32)))
+processor script interrupt out = (bus, got)
+ where
+  -- Address and data are offered until accepted; the address of a write comes one cycle after its data.
+  state = register (script, 0 :: Int, False) (nextState <$> interrupt <*> out <*> state)
+  nextState over LiteOut{..} (s, n, asked) = case s of
+    [] -> ([], 0, False)
+    Pause k : rest | n == k -> (rest, 0, False)
+                   | otherwise -> (s, n + 1, False)
+    Interrupt : rest -> if over then (rest, 0, False) else (s, 0, False)
+    Writing _ _ : rest | liteBvalid -> (rest, 0, False)
+                   | otherwise -> (s, n + 1, asked || (liteAwready && liteWready))
+    Reading _ : rest | liteRvalid && n > 12 -> (rest, 0, False)  -- the answer has to wait for a while
+                 | otherwise -> (s, n + 1, asked || liteArready)
+  bus = (\o (s, n, asked) -> let idle = LiteIn 0 False 0 15 False True 0 False False in case s of
+    Writing a v : _ | not asked && not (liteBvalid o) -> idle { liteAwaddr = a, liteAwvalid = n > 0, liteWdata = v, liteWvalid = True }
+    Reading a : _ -> idle { liteAraddr = if asked then 0 else a, liteArvalid = not asked, liteRready = n > 12 }
+    _ -> idle) <$> out <*> state
+  got = (\o b -> if liteRvalid o && liteRready b then Just (liteRdata o) else Nothing) <$> out <*> bus
+
+-- | Runs the memory test with a memory that pauses at random. The values read, and what port 0 has written.
+testResults :: [Action] -> ([BitVector 32], [(Integer, BitVector 128, BitVector 16)])
+testResults script = (catMaybes (P.map P.fst rows), stored (P.snd (P.last rows)))
+ where
+  wanted = P.length [() | Reading _ <- script]
+  rows = untilAll wanted (P.take 40000 (sample (withClockResetEnable @System clockGen resetGen enableGen simulation)))
+  untilAll 0 _ = []
+  untilAll n (x : xs) = x : untilAll (if isJust (P.fst x) then n - 1 else n) xs
+  untilAll _ [] = error "the test never ended"
+  simulation :: HiddenClockResetEnable System => Signal System (Maybe (BitVector 32), Port)
+  simulation = bundle (got, head ports)
+   where
+    (out, masters, finished) = memoryTest bus (map (fmap portOutput) ports)
+    ports = memory4 40 True masters
+    (bus, got) = processor script finished out

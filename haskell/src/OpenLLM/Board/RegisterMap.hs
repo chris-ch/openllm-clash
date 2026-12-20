@@ -1,12 +1,14 @@
 -- | The addresses and bits of the registers, for the hardware and for the software that uses them. `make interface`
 -- exports them, see "Interface". The meaning of each register is in doc/qwen3-sizes.md.
 module OpenLLM.Board.RegisterMap
-  ( Register(..), WordAddress, wordAddress, byteAddress
+  ( Register(..), wordAddress, byteAddress
   , identification, version, startBit, busyBit, finishedBit, readErrorBit, writeErrorBit, wantedBit, layersBit, extraBit
   , positionCount, candidateCount, candidateStride, validBit
+  , TestRegister(..), Operation(..), testAddress, testIdentification, testVersion
   ) where
 
 import Clash.Prelude
+import OpenLLM.Board.RegisterBus (WordAddress)
 
 data Register
   = Identification
@@ -21,9 +23,6 @@ data Register
   | Beats
   | Candidates  -- ^ the first of two registers for each candidate: its token, then its logit. Then the next position.
   deriving (Show, Eq, Enum, Bounded)
-
--- | All accesses are 32 bits wide.
-type WordAddress = BitVector 10
 
 wordAddress :: Register -> WordAddress
 wordAddress register' = case register' of
@@ -74,3 +73,42 @@ candidateStride = 256
 -- | Set in the token of a candidate if there is one.
 validBit :: Int
 validBit = 31
+
+-- | Registers of the memory test ("OpenLLM.Board.MemoryTest"), one after the other. The first four are the same as those
+-- of the model, with the same bits.
+data TestRegister
+  = TestIdentification
+  | TestVersion
+  | TestControl
+  | TestStatus
+  | TestOperation    -- ^ number of an 'Operation'
+  | TestImage        -- ^ start of the memory under test, divided by 4,096
+  | TestFirst        -- ^ first beat of 64 bytes; for 'ReadCache' the KV head, counted over all layers
+  | TestCount        -- ^ number of beats, at least 1; for 'ReadCache' the newest position
+  | TestSeed         -- ^ changes the pattern
+  | TestCycles       -- ^ from the start until the last beat has arrived, or is visible after a fill
+  | TestDelay        -- ^ cycles until the first beat
+  | TestBeats        -- ^ that have arrived
+  | TestWrong        -- ^ beats that differ from the pattern, after 'ReadRange'
+  | TestSum          -- ^ of all 32-bit words that have arrived
+  | TestWaiting0     -- ^ cycles in which this port had open requests but delivered nothing
+  | TestWaiting1
+  | TestWaiting2
+  | TestWaiting3
+  deriving (Show, Eq, Enum, Bounded)
+
+data Operation
+  = Fill       -- ^ write the pattern
+  | ReadRange  -- ^ read beats in a row, as for a matrix
+  | ReadCache  -- ^ read K and V of one KV head, as for attention
+  deriving (Show, Eq, Enum, Bounded)
+
+testAddress :: TestRegister -> WordAddress
+testAddress = fromIntegral . fromEnum
+
+-- | "MEMT"
+testIdentification :: BitVector 32
+testIdentification = 0x4D454D54
+
+testVersion :: BitVector 32
+testVersion = 1

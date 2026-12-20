@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Generate Verilog with Clash, to temp/verilog/<block>. All blocks, or only the named ones:
 #
-#   ./synth.sh [engine|quantiser|value_sum|attention_head|vector_unit|transformer|accelerator ...]
+#   ./synth.sh [engine|quantiser|value_sum|attention_head|vector_unit|transformer|accelerator|memory_test ...]
 #
-# "accelerator" is the complete design for the FPGA. Runs in the container, see `make synth`.
+# "accelerator" and "memory_test" are complete designs for the FPGA. Runs in the container, see `make synth`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -44,6 +44,7 @@ block attention_head   AttentionHead.hs             attentionHeadTop
 block vector_unit      VectorUnit.hs                vectorUnitTop
 block transformer      Transformer/Transformer.hs   transformerTop
 block accelerator      Board/Accelerator.hs         acceleratorTop
+block memory_test      Board/MemoryTest.hs          memoryTestTop
 
 for name in $ONLY; do
   if [[ " ${known[*]} " != *" $name "* ]]; then echo "Unknown block: $name (known: ${known[*]})" >&2; exit 1; fi

@@ -71,6 +71,8 @@ library
       OpenLLM.Board.Accelerator
       OpenLLM.Board.Axi
       OpenLLM.Board.MemoryPorts
+      OpenLLM.Board.MemoryTest
+      OpenLLM.Board.RegisterBus
       OpenLLM.Board.RegisterMap
       OpenLLM.Board.Registers
       OpenLLM.Candidates

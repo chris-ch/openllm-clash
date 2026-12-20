@@ -1,5 +1,5 @@
-// The board in simulation: the generated hardware with its memory. A program controls it through the registers, as on
-// the real board, with one command per line on standard input:
+// The board in simulation: a generated design (accelerator or memory_test) with its memory. A program controls it
+// through the registers, as on the real board, with one command per line on standard input:
 //
 //   put <address> <value>    write a register         -> ok
 //   get <address>            read a register          -> value <number>
@@ -7,7 +7,7 @@
 //
 // All numbers are decimal. After an error it answers "error <reason>" and stops. See host/chip.py.
 //
-//   Vaccelerator <model.bin> <bytes of memory> <physical address of the memory> [random]
+//   Vdesign <model.bin, or - for empty memory> <bytes of memory> <physical address of the memory> [random]
 //
 // Each memory port delivers 16 bytes per cycle, LATENCY cycles after a request. With "random", the ports also pause
 // and answer later at random.
@@ -18,7 +18,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-#include "Vaccelerator.h"
+#include "Vdesign.h"
 #include "verilated.h"
 
 static const int LATENCY = 100;
@@ -35,13 +35,16 @@ int main(int argc, char** argv) {
   const uint64_t BASE = std::stoull(argv[3]);
   pauses = argc > 4;
   auto* memory = static_cast<uint8_t*>(mmap(nullptr, MEMORY, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  FILE* f = fopen(argv[1], "rb");
-  if (memory == MAP_FAILED || !f) { std::cerr << "cannot load " << argv[1] << "\n"; return 2; }
-  fread(memory, 1, MEMORY, f);
-  fclose(f);
+  if (memory == MAP_FAILED) { std::cerr << "not enough memory\n"; return 2; }
+  if (std::string(argv[1]) != "-") {
+    FILE* f = fopen(argv[1], "rb");
+    if (!f) { std::cerr << "cannot load " << argv[1] << "\n"; return 2; }
+    fread(memory, 1, MEMORY, f);
+    fclose(f);
+  }
 
   VerilatedContext context;
-  Vaccelerator top(&context);
+  Vdesign top(&context);
   uint64_t cycle = 0;
   std::string error;
 

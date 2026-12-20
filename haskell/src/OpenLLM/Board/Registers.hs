@@ -8,14 +8,12 @@ import Clash.Prelude
 import Data.Maybe (isJust)
 import OpenLLM.Board.Axi
 import OpenLLM.Board.MemoryPorts (Page, PortErrors(..))
-import OpenLLM.Board.RegisterMap (WordAddress, extraBit, finishedBit, identification, startBit, version, wantedBit, wordAddress)
+import OpenLLM.Board.RegisterBus (registerBus)
+import OpenLLM.Board.RegisterMap (extraBit, finishedBit, identification, startBit, version, wantedBit, wordAddress)
 import qualified OpenLLM.Board.RegisterMap as Map
 import OpenLLM.Candidates (Candidate(..), Token)
 import OpenLLM.Transformer.Layout (layerCount)
 import OpenLLM.Transformer.Transformer (Candidates, Lane, Start(..))
-
-data Reading = Waiting | Taking | Finding | Narrowing | Choosing | Showing
-  deriving (Generic, NFDataX, Show, Eq)
 
 registers
   :: forall dom. HiddenClockResetEnable dom
@@ -30,10 +28,7 @@ registers
      , Signal dom Bool )                    -- ^ interrupt: finished
 registers bus busy taken errors best = (answer, start, image, finished)
  where
-  -- Writing: address and data are taken together.
-  writeEnable = register False ((\b t a -> liteAwvalid b && liteWvalid b && not t && not a) <$> bus <*> writeEnable <*> answering)
-  answering = register False ((\b t a -> t || (a && not (liteBready b))) <$> bus <*> writeEnable <*> answering)
-  written = (\b t -> if t then Just (slice d11 d2 (liteAwaddr b), liteWdata b) else Nothing) <$> bus <*> writeEnable
+  (answer, written, readAt) = registerBus bus value
   field :: NFDataX a => Map.Register -> a -> (BitVector 32 -> a) -> Signal dom a
   field picker initial from = r
    where r = register initial ((\w old -> case w of { Just (a, v) | a == wordAddress picker -> from v; _ -> old }) <$> written <*> r)
@@ -65,15 +60,6 @@ registers bus busy taken errors best = (answer, start, image, finished)
   cycles = counter active
   beats = counter (register False taken)
 
-  -- Reading takes a few cycles, so that the choice between all registers can be spread out.
-  reading = register Waiting ((\b s -> case s of
-    Waiting  -> if liteArvalid b then Taking else Waiting
-    Taking   -> Finding
-    Finding  -> Narrowing
-    Narrowing -> Choosing
-    Choosing -> Showing
-    Showing  -> if liteRready b then Waiting else Showing) <$> bus <*> reading)
-  readAt = register 0 ((\b s a -> if s == Taking then slice d11 d2 (liteAraddr b) else a) <$> bus <*> reading <*> readAt) :: Signal dom WordAddress
   -- First the place in all lists, then the list. The first list starts at word 64.
   fromEach = register (repeat Nothing) ((\a -> map (\l -> padded l !! (unpack (slice d5 d1 a) :: Unsigned 5))) <$> readAt <*> best)
   candidate = register Nothing ((\a c -> c !! (unpack (slice d7 d6 a) - 1 :: Lane)) <$> readAt <*> fromEach) :: Signal dom (Maybe Candidate)
@@ -90,12 +76,7 @@ registers bus busy taken errors best = (answer, start, image, finished)
     | a == wordAddress Map.Cycles         -> pack k
     | a == wordAddress Map.Beats          -> pack b
     | otherwise -> 0) <$> readAt <*> tokens <*> position' <*> options <*> image <*> active <*> errors <*> finished <*> cycles <*> beats) :: Signal dom (BitVector 32)
-  value = register 0 ((\s a v c old -> if s /= Choosing then old else
-    if a < wordAddress Map.Candidates || a >= wordAddress Map.Candidates + 256 then v else case c of
-      Nothing -> 0
-      Just (Candidate t l) | testBit a 0 -> pack (resize l :: Signed 32)
-                           | otherwise   -> 1 ++# (0 :: BitVector 13) ++# pack t) <$> reading <*> readAt <*> plain <*> candidate <*> value)
-
-  answer = (\t a s v -> LiteOut
-    { liteAwready = t, liteWready = t, liteBresp = 0, liteBvalid = a
-    , liteArready = s == Taking, liteRdata = v, liteRresp = 0, liteRvalid = s == Showing }) <$> writeEnable <*> answering <*> reading <*> value
+  value = (\a v c -> if a < wordAddress Map.Candidates || a >= wordAddress Map.Candidates + 256 then v else case c of
+    Nothing -> 0
+    Just (Candidate t l) | testBit a 0 -> pack (resize l :: Signed 32)
+                         | otherwise   -> 1 ++# (0 :: BitVector 13) ++# pack t) <$> readAt <*> plain <*> candidate

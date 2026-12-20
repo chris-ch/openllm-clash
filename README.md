@@ -63,6 +63,8 @@ make simulate PROMPT='The capital of France is' NEW=10    # let the simulated ch
 make check-model    # run the complete model in simulated hardware and compare it with Python
 make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
+make check-memory   # run the memory test on simulated hardware, about a minute
+make bitstream-memory  # build the memory test for the board, to temp/board-memory/openllm.bit
 ```
 
 `tools/container.sh <command>` runs any other command in `haskell/` inside the container. VS Code's Haskell extension

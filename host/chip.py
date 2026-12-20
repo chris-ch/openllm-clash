@@ -24,10 +24,10 @@ class Candidate:
 
 
 class SimulatedRegisters:
-    """The registers of the simulated hardware. `random` gives it a memory that pauses and answers late."""
+    """The registers of a design in simulated hardware. `random` gives it a memory that pauses and answers late."""
 
-    def __init__(self, random=False):
-        arguments = [str(IMAGE), str(INTERFACE["layout"]["end"]), str(IMAGE_ADDRESS)] + ["random"] * random
+    def __init__(self, random=False, design="accelerator", image=IMAGE):
+        arguments = [design, str(image or "-"), str(INTERFACE["layout"]["end"]), str(IMAGE_ADDRESS)] + ["random"] * random
         self.process = subprocess.Popen([ROOT / "tools" / "simulator.sh", "run", *arguments], text=True, bufsize=1,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 

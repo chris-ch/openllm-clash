@@ -223,6 +223,28 @@ The registers are defined once, in `OpenLLM.Board.RegisterMap`. `make interface`
 layout, to [`interface/interface.json`](../interface/interface.json), which the Python programs read. A test fails if that
 file is out of date.
 
+### Registers of the memory test
+
+`OpenLLM.Board.MemoryTest` is a separate design with the same connections, loaded instead of the model. It fills and reads
+the memory through the same four ports and with the same reader as the model. A beat is 64 bytes.
+
+| Offset | Register | Content |
+| ------ | -------- | ------- |
+| `0x000` | Identification | `0x4D454D54`, "MEMT" |
+| `0x004` | Version | 1 |
+| `0x008`, `0x00C` | Control, Status | As above |
+| `0x010` | Operation | 0 fill, 1 read and compare a range, 2 read K and V as the model does |
+| `0x014` | Image | Physical start address, divided by 4,096 |
+| `0x018` | First | First beat; for operation 2 the KV head, counted over all layers |
+| `0x01C` | Count | Beats, 1 to 4,194,303; for operation 2 the newest position |
+| `0x020` | Seed | Of the pattern: word *i* of beat *a* is the seed rotated left by *i*, XOR (64 *a* + *i*) |
+| `0x024` | Cycles | Of the last job |
+| `0x028` | Delay | Cycles until the first data |
+| `0x02C` | Beats | Received |
+| `0x030` | Wrong | Beats that differ from the pattern (operation 1) |
+| `0x034` | Sum | Of all 32-bit words read, modulo 2³² |
+| `0x038` + 4 *p* | Waiting *p* | Cycles in which port *p* had open requests but got no data |
+
 ## 6. On-chip buffers
 
 For one position per pass. With four, there are four of each, except for group scales, FIFOs and exponents, and two of the

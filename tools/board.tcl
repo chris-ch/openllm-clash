@@ -1,10 +1,11 @@
-# tools/board.tcl -- build the complete chip for the KR260: processor, accelerator and the connections between them.
+# tools/board.tcl -- build a complete chip for the KR260: processor, design and the connections between them. The design
+# is "accelerator" or "memory_test"; both have the same ports.
 #
-#   vivado -mode batch -source tools/board.tcl -tclargs <accelerator.v> <output dir> [MHz]
+#   vivado -mode batch -source tools/board.tcl -tclargs <design> <its Verilog file> <output dir> [MHz]
 #
 # The registers are at physical address 0xA000_0000. The four memory ports reach all 4 GB of memory.
 
-lassign $argv RTL OUT_DIR MHZ
+lassign $argv DESIGN RTL OUT_DIR MHZ
 if {$MHZ eq ""} { set MHZ 250 }
 set RTL [file normalize $RTL]
 set OUT_DIR [file normalize $OUT_DIR]
@@ -17,7 +18,7 @@ set_property board_part [lindex [lsort [get_board_parts *:kr260_som:*]] end] [cu
 set file [open $RTL]
 set text [read $file]
 close $file
-set begin [string first "module accelerator" $text]
+set begin [string first "module $DESIGN" $text]
 set header [string range $text $begin [string first ");" $text $begin]]
 set ports [regexp -all -inline {(?:input|output) wire\s+(?:\[[0-9:]+\]\s+)?\w+} $header]
 set ports [string map {
@@ -26,11 +27,11 @@ set ports [string map {
 } [join $ports ";"]]
 set ports [split $ports ";"]
 set names [lmap port $ports { regsub {.*\s} $port {} }]
-set file [open $OUT_DIR/accelerator_ports.v w]
-puts $file "module accelerator_ports (\n  [join $ports ",\n  "]\n);"
-puts $file "accelerator inner (\n  [join [lmap name $names { string cat . $name ( $name ) }] ",\n  "]\n);\nendmodule"
+set file [open $OUT_DIR/design_ports.v w]
+puts $file "module design_ports (\n  [join $ports ",\n  "]\n);"
+puts $file "$DESIGN inner (\n  [join [lmap name $names { string cat . $name ( $name ) }] ",\n  "]\n);\nendmodule"
 close $file
-add_files -norecurse [list $RTL $OUT_DIR/accelerator_ports.v]
+add_files -norecurse [list $RTL $OUT_DIR/design_ports.v]
 update_compile_order -fileset sources_1
 
 create_bd_design system
@@ -47,7 +48,7 @@ set_property -dict [list \
     CONFIG.PSU__USE__S_AXI_GP5 1 CONFIG.PSU__SAXIGP5__DATA_WIDTH 128 \
     CONFIG.PSU__USE__IRQ0 1] [get_bd_cells ps]
 
-create_bd_cell -type module -reference accelerator_ports model
+create_bd_cell -type module -reference design_ports model
 
 create_bd_cell -type ip -vlnv [get_ipdefs -filter {NAME == proc_sys_reset}] reset
 create_bd_cell -type ip -vlnv [get_ipdefs -filter {NAME == smartconnect}] control

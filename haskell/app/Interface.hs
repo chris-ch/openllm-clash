@@ -31,6 +31,11 @@ interface = text 0 (Object
       , ("keys", beats keysAt), ("values", beats valuesAt), ("key_scales", beats keyScalesAt)
       , ("value_scales", beats valueScalesAt), ("end", beats imageEnd) ])
   , ("layer", Object [(name, beats (offset qwen3 part)) | (name, part) <- parts])
+  , ("memory_test", Object
+      [ ("identification", Number (toInteger testIdentification))
+      , ("version", Number (toInteger testVersion))
+      , ("registers", Object [(snakeCase (drop 4 (show r)), int (4 * fromIntegral (testAddress r) :: Int)) | r <- [minBound .. maxBound]])
+      , ("operations", Object [(snakeCase (show o), int (fromEnum o)) | o <- [minBound .. maxBound :: Operation]]) ])
   ]) ++ "\n"
  where
   int = Number . toInteger

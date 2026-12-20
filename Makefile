@@ -8,7 +8,9 @@ CHIP_MHZ ?= 250
 
 CONTAINER := tools/container.sh
 ACCELERATOR := temp/verilog/accelerator/OpenLLM.Board.Accelerator.acceleratorTop/accelerator.v
-SIMULATOR   := temp/model/build/Vaccelerator
+MEMORY_TEST := temp/verilog/memory_test/OpenLLM.Board.MemoryTest.memoryTestTop/memory_test.v
+SIMULATOR   := temp/simulator/accelerator/build/Vdesign
+MEMORY_SIMULATOR := temp/simulator/memory_test/build/Vdesign
 IMAGE_FILE  := data/image/model.bin
 IMAGE     := openllm-haskell:local
 
@@ -30,7 +32,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model test-host bitstream shell \
+.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -139,7 +141,10 @@ synth-blocks: ## Size and speed of the Qwen3 blocks on the KR260, needs Vivado, 
 	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer accelerator
 
 bitstream: $(ACCELERATOR) ## Build the complete chip for the KR260, to temp/board/openllm.bit, needs Vivado (CHIP_MHZ=)
-	tools/build-board.sh $(CHIP_MHZ)
+	tools/build-board.sh accelerator temp/board $(CHIP_MHZ)
+
+bitstream-memory: $(MEMORY_TEST) ## Build the memory test for the KR260, to temp/board-memory/openllm.bit, needs Vivado (CHIP_MHZ=)
+	tools/build-board.sh memory_test temp/board-memory $(CHIP_MHZ)
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash
@@ -156,18 +161,30 @@ check-model: $(SIMULATOR) $(IMAGE_FILE) ## Compare the simulated chip with the P
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers $(LAYERS)
 	$(HOST) host/check.py
 
+check-memory: $(MEMORY_SIMULATOR) ## Run the memory test on simulated hardware, about a minute
+	$(HOST) host/memory_test.py
+
 test-host: ## Test the software that drives the chip, a few seconds
 	uv run --project host pytest -q host
 
 image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
 	$(PYTHON) python/image.py
 
-$(ACCELERATOR): $(shell find haskell/src -name '*.hs') haskell/openllm.cabal haskell/synth.sh
+HARDWARE := $(shell find haskell/src -name '*.hs') haskell/openllm.cabal haskell/synth.sh
+
+$(ACCELERATOR): $(HARDWARE)
 	$(CONTAINER) ./synth.sh accelerator
 	@touch $@
 
+$(MEMORY_TEST): $(HARDWARE)
+	$(CONTAINER) ./synth.sh memory_test
+	@touch $@
+
 $(SIMULATOR): $(ACCELERATOR) tools/simulator.cpp tools/simulator.sh
-	tools/simulator.sh build
+	tools/simulator.sh build accelerator
+
+$(MEMORY_SIMULATOR): $(MEMORY_TEST) tools/simulator.cpp tools/simulator.sh
+	tools/simulator.sh build memory_test
 
 $(IMAGE_FILE): python/image.py interface/interface.json $(wildcard data/quantized/gptq-32/weights.safetensors)
 	$(PYTHON) python/image.py

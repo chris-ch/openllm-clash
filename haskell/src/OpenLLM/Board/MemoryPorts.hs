@@ -75,8 +75,13 @@ memoryPorts image Requests{burst = burst, taken = taken, writeRequest = writeReq
   outTurn = register 0 ((\free t f -> case f of { Just (True, _) | free -> t + 1; _ -> t }) <$> outFree <*> outTurn <*> chosen)
   chosen = (!!) <$> bundle (map front readers) <*> outTurn
   removals = (\k -> (\free t -> free && t == k) <$> outFree <*> outTurn) <$> (0 :> 1 :> 2 :> 3 :> Nil)
-  outFree = (\t o -> t || isNothing o) <$> taken <*> output
-  output = register Nothing (mux outFree chosen output) :: Signal dom (Maybe (Bool, Beat))
+  -- A beat that the model does not take at once waits in "spare". So the ports do not depend on "taken" in the same
+  -- cycle, which would be a long path to all four buffers.
+  outFree = isNothing <$> spare
+  arrival = mux outFree chosen (pure Nothing)
+  outputFree = (\t o -> t || isNothing o) <$> taken <*> output
+  output = register Nothing (mux outputFree (mux outFree arrival spare) output) :: Signal dom (Maybe (Bool, Beat))
+  spare = register Nothing (mux outputFree (pure Nothing) (mux outFree arrival spare)) :: Signal dom (Maybe (Bool, Beat))
 
   readFailure = register False ((||) <$> readFailure <*> (or <$> bundle (map ((\m -> rvalid m && rresp m /= 0) <$>) ports)))
 

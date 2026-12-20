@@ -603,6 +603,38 @@ Replay of the 131 finished `w4a8` thinking answers, 317,454 tokens, with the sam
 - **Only maths so far.** Text that repeats itself less, such as a story, will gain less; code probably gains more. A wrong
   guess costs up to 10% of a pass with a short context, and up to 40% with a full one.
 
+### Memory test
+
+2026-12-20. The speed of the model depends on the memory, and so far that speed is an assumption. A small separate design,
+`OpenLLM.Board.MemoryTest`, will measure it on the board before the model runs there. `host/memory_test.py` controls it.
+
+- **Checks:** it fills the memory with a pattern that depends on the address, reads everything back and counts wrong beats,
+  with a random seed, with all zeros and with all ones.
+- **Measures:** GB/s, the delay of the first data, and the waiting time of each port, for one long read (as for weights)
+  and for K and V at three context lengths. From the long read it predicts tokens/s.
+- **Same path as the model:** it uses the model's own reader and memory ports.
+
+| Simulated memory | One long read | K and V, 100 positions | 1,000 | 8,192 |
+| ---------------- | ------------- | ---------------------- | ----- | ----- |
+| 100 cycles delay | 15.9 GB/s | 11.1 | 15.2 | 15.9 |
+| With random pauses | 11.7 GB/s | 6.8 | 10.1 | 10.3 |
+
+These numbers show that the measurement works. They say nothing about the real memory: the simulated one delivers as fast
+as the ports allow (16 GB/s), and its pauses are invented.
+
+- **Planted errors:** a broken address line gave 32,768 wrong beats of 32,768; one flipped bit gave exactly 1; a port
+  that pauses every fourth cycle gave 12.0 instead of 15.9 GB/s, with no wrong beats.
+- **Size:** 6,356 LUTs (5%), 7,909 registers, no DSPs or block RAM; 250 MHz with 0.319 ns slack.
+- **Model rechecked**, because both designs now share the code for the register bus: all 40 hardware tests pass, and the
+  complete model gives 280 candidates, 0 wrong.
+- **Model's chip corrected:** its first rebuild missed 250 MHz by 0.016 ns. The signal "beat used" from the model reached
+  the buffers of all four ports within one cycle. A second register at the output of the memory ports now separates
+  them, at no cost in cycles: 0.120 ns slack, 38,272 LUTs (33%), 48,969 registers, 601 DSPs, 68 block RAMs, 12 URAMs,
+  4.3 W estimated. The build now stops with an error if a chip misses its clock.
+- **Safety:** on the board the test overwrites 2 GB. The program refuses to start if Linux uses any of that memory.
+- **Not tested:** anything on a real board. That includes the register access of `host/board.py`, which was only tested
+  on an ordinary file.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [Kria board decision](#board-choice), but the findings on block RAM and lookup still

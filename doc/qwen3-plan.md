@@ -251,6 +251,9 @@ checks should use single layers, or Verilator on the generated Verilog.
 ### Phase 6: board
 
 - [ ] Measure the real memory bandwidth through the four ports, first with a small test design
+  - [x] Build the test design and its program, and check them in simulation (`make check-memory`)
+  - [ ] Keep Linux away from the upper 2 GB of memory
+  - [ ] Run it on the board
 - [ ] Load the weights from the SD card and run the memory test
 - [ ] Compare generated tokens with the Python model
 - [ ] Measure speed at 0, 2,048 and 4,000 tokens of context

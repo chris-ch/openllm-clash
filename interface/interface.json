@@ -55,5 +55,34 @@
     "gate": 6705152,
     "down": 13389824,
     "up": 20074496
+  },
+  "memory_test": {
+    "identification": 1296387412,
+    "version": 1,
+    "registers": {
+      "identification": 0,
+      "version": 4,
+      "control": 8,
+      "status": 12,
+      "operation": 16,
+      "image": 20,
+      "first": 24,
+      "count": 28,
+      "seed": 32,
+      "cycles": 36,
+      "delay": 40,
+      "beats": 44,
+      "wrong": 48,
+      "sum": 52,
+      "waiting0": 56,
+      "waiting1": 60,
+      "waiting2": 64,
+      "waiting3": 68
+    },
+    "operations": {
+      "fill": 0,
+      "read_range": 1,
+      "read_cache": 2
+    }
   }
 }
