@@ -33,6 +33,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
 | 2026-12-20 | ARM software first, then four positions per pass, then the generation loop in hardware | The software is needed to test the board; sharing reads brings the speed; see the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip) |
 | 2026-12-20 | Hardware and its interface in Haskell, software for the ARM processor in Python, simulation in C++ | Each language where it fits best; the registers and the memory layout are defined only once, in Haskell |
+| 2026-12-20 | Two products per DSP slice in the engine | Four positions take fewer LUTs than one did before; see [four positions per pass](#four-positions-per-pass) |
 | 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
@@ -509,6 +510,60 @@ For now the registers are those of the simulated hardware.
 
 Not checked: a long answer up to its stop token on simulated hardware (covered by tests with an imitated chip), and
 anything on a real board. Access to the real registers and memory is still missing.
+
+### Four positions per pass
+
+2026-12-20. First check of step 2 of the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip): does it fit, and
+is it fast enough? The answer is yes. So far only the engine is built; the rest of this section is design and estimate.
+
+**Two products per DSP.** Two token positions multiply the same weight, and two query heads multiply the same K element. So
+one DSP slice can do both products at once: `(second * 2^18 + first) * weight`. The adder trees add both as one number and
+separate them at the end. A pair of positions then needs 128 DSPs, and gives both query heads of one position in attention.
+Each block placed and routed alone for the KR260, at 300 MHz:
+
+| | Engine before, 1 position | New engine, 4 positions | Complete model before | With the new engine, 1 position |
+| - | ------------------ | ----------------------- | ------------- | -------------------- |
+| Slack at 300 MHz | 0.13 ns | 0.07 ns | 0.005 ns | 0.157 ns |
+| LUTs | 14,257 | 11,011 | 29,125 | 19,640 |
+| Registers | 9,883 | 7,099 | 30,385 | 25,363 |
+| DSPs | 10 | 272 | 190 | 318 |
+| Block RAMs | 15 | 58 | 17 | 24.5 |
+
+- **Same results:** all engine, attention, small-model and board tests pass, including the largest possible sums with every
+  combination of signs. With the new engine, the complete Qwen3-1.7B in simulated hardware still gives the same candidates as
+  the Python model: 160 checked, 0 wrong (`make check-model`).
+- **Vivado has to be told.** Left alone, it built most multipliers from LUTs: 34,100 LUTs and only 55 DSPs. An attribute on
+  each product (`use_dsp`) solves it.
+- **Two cycles later:** the sums appear 13 cycles after the last beat of a row instead of 11. That does not limit the speed.
+
+**Plan for the rest:**
+
+- **Attention in two rounds.** Two attention units serve positions 1 and 2, then K and V are read again for positions 3 and 4.
+  That takes as long as reading once at half speed, and needs no extra memory for running sums. With one or two
+  positions there is only one round.
+- **Everything else takes turns:** vector unit, INT8 converter and output scaling serve one position after the other. Their
+  memories become deeper, not wider.
+- **A list of 20 candidates for each position,** because checking guessed tokens needs all of them.
+
+| | Estimate for the complete chip with four positions | Share of the KR260 |
+| - | ----------------------------------- | ----- |
+| LUTs | 40,000 | 34% |
+| DSPs | 600 | 48% |
+| Block RAMs, UltraRAMs | 70, 10 | 49%, 16% |
+
+Speed at 250 MHz, calculated from the measured cycles. "Guessing" means passes of 4 positions with 1.59 tokens each on
+average, from the [replay of thinking answers](#guessing-by-lookup).
+
+| | One position per pass | Four positions per pass |
+| - | --------------------- | ----------------------- |
+| Prompt of 1,000 tokens | 51 s | 15 s |
+| Prompt of 4,000 tokens | 3.8 min | 1.2 min |
+| Prompt of 8,000 tokens | 8.5 min | 2.8 min |
+| Writing, empty context | 16.8 tokens/s | 24 tokens/s, with guessing |
+| Writing, 2,048 tokens in context | 14.9 tokens/s | 20 tokens/s, with guessing |
+| Writing, 8,192 tokens in context | 11.1 tokens/s | 13 tokens/s, with guessing |
+
+The long contexts are slower than first estimated (2.2 minutes for 8,000 tokens), because K and V are read twice.
 
 ## Device choice and use of block RAM
 

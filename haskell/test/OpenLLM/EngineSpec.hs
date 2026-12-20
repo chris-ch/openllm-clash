@@ -23,18 +23,18 @@ chunks n xs = let (a, b) = L.splitAt n xs in a : chunks n b
 vectorFrom :: [Integer] -> Vec 128 (Signed 8)
 vectorFrom xs = L.foldr (\x v -> fromInteger x +>> v) (repeat 0) (L.take 128 (xs P.++ P.repeat 0))
 
--- | Feed beats, with gaps where 'Nothing', to an engine with two positions.
-engineResults :: Row -> [Maybe Beat] -> ([[Integer]], [[Integer]]) -> [((Maybe Integer, Maybe Integer), (Maybe Integer, Maybe Integer))]
+-- | Feed beats, with gaps where 'Nothing', to an engine with one pair.
+engineResults :: Row -> [Maybe Beat] -> ([[Integer]], [[Integer]]) -> [(Maybe Integer, Maybe Integer)]
 engineResults row beats (vectorA, vectorB) =
-  sampleN (P.length beats + 20) (bundle (bundle (out 0), bundle (out 1)))
+  sampleN (P.length beats + 20) (bundle (out 0, out 1))
  where
-  out i = let (a, b) = results !! (i :: Index 2) in (fmap toInteger <$> a, fmap toInteger <$> b)
+  out i = fmap toInteger <$> results !! (i :: Index 2)
   results = withClockResetEnable clockGen resetGen enableGen harness
-  harness :: HiddenClockResetEnable System => Vec 2 (Signal System (Maybe (Signed 32)), Signal System (Maybe (Signed 32)))
-  harness = outputs
+  harness :: HiddenClockResetEnable System => Vec 2 (Signal System (Maybe (Signed 32)))
+  harness = head outputs
    where
     (address, outputs) = engine (pure row) (fromList (Nothing : Nothing : beats P.++ P.repeat Nothing))
-                                (memory vectorA :> memory vectorB :> Nil)
+                                ((memory vectorA :> memory vectorB :> Nil) :> Nil)
     memory rows = let table = P.map vectorFrom rows
                       rowAt n = if fromIntegral n < P.length table then table P.!! fromIntegral n else repeat 0
                   in register (repeat 0) (rowAt <$> address)
@@ -67,7 +67,7 @@ projection c = do
       columns = P.length x
       row     = Row Weights (fromIntegral (columns `div` 2048)) (fromIntegral (columns `div` 128))
       parts   = chunks 128 x
-      sums    = catMaybes [a | ((a, _), _) <- engineResults row (P.map Just (beatsOf 8 scales P.++ beatsOf 4 weights)) (parts, parts)]
+      sums    = catMaybes [a | (a, _) <- engineResults row (P.map Just (beatsOf 8 scales P.++ beatsOf 4 weights)) (parts, parts)]
       amount  = single "exponent" c - single "matrix_exponent" c
       scaled  = rescaled sums (single "mantissa" c) amount
   sums `shouldBe` [rowSum weights scales x]
@@ -88,14 +88,15 @@ spec = describe "Shared engine" $ do
       forAll (withGaps (P.concat [beatsOf 8 s P.++ beatsOf 4 w | (w, s) <- rows])) $ \beats ->
         let row = Row Weights (fromIntegral (columns `div` 2048)) (fromIntegral (columns `div` 128))
             out = engineResults row beats (chunks 128 x0, chunks 128 x1)
-        in (catMaybes [a | ((a, _), _) <- out], catMaybes [a | (_, (a, _)) <- out])
+        in (catMaybes [a | (a, _) <- out], catMaybes [b | (_, b) <- out])
              === ([rowSum w s x0 | (w, s) <- rows], [rowSum w s x1 | (w, s) <- rows])
 
   it "does not overflow on the largest possible rows" $
     P.sequence_
-      [ catMaybes [a | ((a, _), _) <- engineResults (Row Weights 3 48) (P.map Just (beatsOf 8 s P.++ beatsOf 4 w)) (chunks 128 x, chunks 128 x)]
-          `shouldBe` [P.signum (w P.!! 0 * x P.!! 0) * 6144 * 8 * 127 * 255]
-      | sign <- [1, -1]
+      [ catMaybes [(,) <$> a <*> b | (a, b) <- engineResults (Row Weights 3 48) (P.map Just (beatsOf 8 s P.++ beatsOf 4 w)) (chunks 128 x, chunks 128 y)]
+          `shouldBe` [(-sign * largest, -other * largest)]
+      | sign <- [1, -1], other <- [1, -1]
+      , let largest = 6144 * 8 * 127 * 255; y = P.replicate 6144 (other * 127)
       , let w = P.replicate 6144 (-8); s = P.replicate 192 255; x = P.replicate 6144 (sign * 127) ]
 
   it "multiplies K vectors by two query heads" $
@@ -103,9 +104,15 @@ spec = describe "Shared engine" $ do
       forAll ((,) <$> values (-127) 127 128 <*> values (-127) 127 128) $ \(q0, q1) ->
       forAll (withGaps (P.concatMap (beatsOf 8) ks)) $ \beats ->
         let halves = P.zipWith (P.++) (chunks 64 q0) (chunks 64 q1)
-            out = engineResults (Row KeyQuery 0 2) beats (halves, halves)
+            out = engineResults (Row KeyQuery 0 2) beats (halves, [])
             dot a b = P.sum (P.zipWith (*) a b)
-        in catMaybes [(,) <$> a <*> b | ((a, b), _) <- out] === [(dot q0 k, dot q1 k) | k <- ks]
+        in catMaybes [(,) <$> a <*> b | (a, b) <- out] === [(dot q0 k, dot q1 k) | k <- ks]
+
+  it "does not overflow on the largest possible K vectors" $
+    P.sequence_
+      [ catMaybes [(,) <$> a <*> b | (a, b) <- engineResults (Row KeyQuery 0 2) (P.map Just (beatsOf 8 (P.replicate 128 k))) (P.replicate 2 (P.replicate 64 q0 P.++ P.replicate 64 q1), [])]
+          `shouldBe` [(128 * k * q0, 128 * k * q1)]
+      | k <- [127, -127, 15, -113], q0 <- [127, -127], q1 <- [127, -127] ]
 
   it "rounds half up and saturates when scaling a row sum" $
     withMaxSuccess 500 $ forAll (choose (-(2 P.^ (31 :: Int)), 2 P.^ (31 :: Int) - 1)) $ \rowTotal ->
@@ -121,4 +128,4 @@ spec = describe "Shared engine" $ do
         one = withClockResetEnable clockGen resetGen enableGen
           (rescaler (fromList (Nothing : Nothing : Just 1 : P.repeat Nothing)) 40000 3)
         firstResult = L.findIndex (/= Nothing)
-    (firstResult [a | ((a, _), _) <- row], firstResult (fmap toInteger <$> sampleN 20 one)) `shouldBe` (Just (2 + 11), Just (2 + 8))
+    (firstResult [a | (a, _) <- row], firstResult (fmap toInteger <$> sampleN 20 one)) `shouldBe` (Just (2 + 13), Just (2 + 8))

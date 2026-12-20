@@ -269,8 +269,13 @@ Agreed on 2026-12-20, in this order:
    - [x] The same program drives the simulated hardware (`make simulate`, `make simulate-chat`)
    - [ ] Access to the real registers and memory on the board, and loading the model from the SD card
 2. [ ] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
-   then takes about 14 s instead of about 50 s, and [guessing by lookup](qwen3-results.md#guessing-by-lookup) can raise
-   generation to about 25 tokens/s. First check that it fits and still reaches 240 MHz.
+   then takes about 15 s instead of about 50 s, and [guessing by lookup](qwen3-results.md#guessing-by-lookup) can raise
+   generation to about 24 tokens/s ([design and estimates](qwen3-results.md#four-positions-per-pass)).
+   - [x] Engine for four positions: it fits, and reaches 300 MHz on its own
+   - [ ] Memories, vector unit and INT8 converter for four positions in turn
+   - [ ] Two attention units, in two rounds for positions 3 and 4
+   - [ ] Candidates for each position; registers for up to four tokens
+   - [ ] Software: prompts in groups of four, and guessing by lookup
 3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
    This adds independence, not speed.
 
@@ -280,4 +285,4 @@ Text conversion, the chat format, model loading and networking stay on the ARM p
 
 | Decision | Needed by | Default |
 | -------- | --------- | ------- |
-| Positions per pass | Step 2 of the [next steps](#next-steps-after-the-complete-chip) | 1 now; aim for 4 if it fits |
+| Positions per pass | Step 2 of the [next steps](#next-steps-after-the-complete-chip) | 4: the engine fits; the rest is estimated to fit |

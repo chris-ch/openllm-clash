@@ -88,8 +88,10 @@ library
       OpenLLM.VectorUnit
   hs-source-dirs:
       src
+  -- Clash needs clash-lib to write attributes into the Verilog.
   build-depends:
       base
+    , clash-lib
     , clash-prelude
   build-tool-depends:
       clash-ghc:clash

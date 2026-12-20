@@ -297,8 +297,8 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   rowOf _ = Row KeyQuery 0 2
 
   engineBeats = (\m b k -> if m then b else k) <$> multiplying <*> arriving <*> keys
-  (engineCount, sums) = engine shapeOfRow engineBeats (vector :> Nil)
-  (sumA, sumB) = head sums
+  (engineCount, sums) = engine shapeOfRow engineBeats ((vector :> pure (repeat 0) :> Nil) :> Nil)
+  sumA = head (head sums)
 
   -- K and V: scales travel ahead of 32 positions, and move down by one after each position.
   slots :: Signal dom (Unsigned 7, Unsigned 13)
@@ -321,7 +321,7 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
       Just v | a && not s -> Just (HeadBeat (KeyScale (unpack (slice d10 d0 w)) (resize (unpack (slice d15 d11 w) :: Signed 5)) (p == 0) (p == position r)) v)
       _ -> Nothing) <$> attending <*> isScales <*> slots <*> request <*> headScales <*> arriving
 
-  (attentionReady, keys, attention) = attentionHead queryPair headBeats (sumA :> sumB :> Nil)
+  (attentionReady, keys, attention) = attentionHead queryPair headBeats (head sums)
 
   queryScales :: Signal dom (Vec 16 (Unsigned 16, Signed 6))
   queryScales = pipe (repeat (0, 0)) ((\s t h old -> case s of { Just (Scale m e) | t == ToQuery -> replace h (m, e) old; _ -> old })

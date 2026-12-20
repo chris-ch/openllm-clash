@@ -249,8 +249,8 @@ runs. A buffer for all 151,936 logits would need 75 of the KR260's 144 block RAM
 
 | Unit | Size | Work per cycle |
 | ---- | ---- | -------------- |
-| Shared engine | 256 multipliers, 5 × 8 bits signed | See below |
-| Group adder trees | 8 trees of 32 inputs | 8 group sums |
+| Shared engine | 128 DSP slices per pair of positions, each 5 × 8 bits twice | See below |
+| Group adder trees | 4 trees of 32 inputs per pair, for two sums each | 8 group sums |
 | Group scale multipliers | 8 of 16 × 8 bits | 8 |
 | V accumulation unit | 128 multipliers, 26 × 8 bits | 64 elements for 2 query heads |
 | Vector unit (norms, SiLU, rotary, quantisation) | 4 lanes, 32 bits | 4 elements |
@@ -268,9 +268,8 @@ half and an unsigned low half.
 The weighted sum of V needs a separate unit because it keeps 128 running sums per query head instead of
 adding everything into one.
 
-These are the sizes for one position per pass. The number of positions is a parameter, because weights read
-once can serve several tokens: four positions need twice the weight multipliers, and four times the Q·K
-multipliers and V accumulation unit.
+These are the sizes for one position per pass. Weights read once can serve several tokens: four positions need a second
+pair in the engine and a second attention unit, see [four positions per pass](qwen3-results.md#four-positions-per-pass).
 
 ### Attention order
 
@@ -311,7 +310,7 @@ without an operating system.
 | 8,192 | 91 ms | 10.9 |
 
 With four positions per pass, and later tokens guessed by [lookup](qwen3-results.md#guessing-by-lookup) (1.59
-tokens per pass), this becomes about 25 tokens/s with an empty context and 17 with a full one.
+tokens per pass), this becomes about 24 tokens/s with an empty context and 13 with a full one, at 250 MHz.
 
 ### Prompt processing
 
@@ -319,10 +318,10 @@ The output projection and sampling are skipped for all prompt tokens except the 
 
 | Prompt length | One token at a time | Four at a time |
 | ------------- | ------------------- | -------------- |
-| 100 | 5 s | 1 s |
-| 1,000 | 52 s | 14 s |
-| 4,000 | 3.8 min | 60 s |
-| 8,000 | 8.6 min | 2.2 min |
+| 100 | 5 s | 1.4 s |
+| 1,000 | 51 s | 15 s |
+| 4,000 | 3.8 min | 1.2 min |
+| 8,000 | 8.5 min | 2.8 min |
 
 ### Thinking mode
 
@@ -364,7 +363,7 @@ Phase 2 replaces them with synthesis results: so far the rows marked **measured*
 
 There are also 64 UltraRAM blocks (288 Kb each), of which the model uses 6. The
 blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). LUTs are the tightest resource: the published
-design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.
+design uses 78,000 of them (67%). With the engine's multipliers in DSP slices, the model needs only 19,640 LUTs and 318 DSPs.
 
 ## 10. Test configuration
 

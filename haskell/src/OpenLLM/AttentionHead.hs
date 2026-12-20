@@ -8,7 +8,7 @@ module OpenLLM.AttentionHead
 
 import Clash.Prelude
 import OpenLLM.Arithmetic (flagDelay)
-import OpenLLM.Engine.Engine (Beat, Mode(..), Row(..), engine)
+import OpenLLM.Engine.Engine (Beat, Mode(..), Row(..), engine, engineLatency)
 import OpenLLM.Scores (KeyScale(..), Position, QueryScale, readLatency, scores)
 import qualified OpenLLM.ValueSum as V
 import Data.Maybe (isJust, fromMaybe)
@@ -28,7 +28,7 @@ attentionHead
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Vec 2 QueryScale)
   -> Signal dom (Maybe HeadBeat)
-  -> Vec 2 (Signal dom (Maybe (Signed 32)))                  -- ^ sums from the engine, 11 cycles after a K vector
+  -> Vec 2 (Signal dom (Maybe (Signed 32)))                  -- ^ sums from the engine, 'engineLatency' cycles after a K vector
   -> ( Signal dom Bool                                       -- ^ ready: input is ignored otherwise
      , Signal dom (Maybe Beat)                               -- ^ K beats for the engine
      , Signal dom (Maybe (Index 128, Vec 2 (Signed 32))) )   -- ^ results of both heads, in S16.16
@@ -56,8 +56,8 @@ attentionHead queries input sums = (ready, keys, output)
   keys = (\p b -> if p == Keys then elements <$> b else Nothing) <$> phase <*> beat
 
   -- The scale of a K vector waits for its sums.
-  scored = flagDelay d11 ((\p e -> p == Keys && e) <$> phase <*> vectorEnd)
-  delayedScale = foldl (\s _ -> delay (scale nothing) s) (scale <$> now) (replicate d11 ())
+  scored = flagDelay engineLatency ((\p e -> p == Keys && e) <$> phase <*> vectorEnd)
+  delayedScale = foldl (\s _ -> delay (scale nothing) s) (scale <$> now) (replicate engineLatency ())
   position = (\enable s v -> if enable then Just (s, fromMaybe 0 <$> v) else Nothing) <$> scored <*> delayedScale <*> bundle sums
 
   place :: Signal dom Position
@@ -86,9 +86,8 @@ attentionWithEngine
   -> (Signal dom Bool, Signal dom (Maybe (Index 128, Vec 2 (Signed 32))))
 attentionWithEngine scales queryWrite input = (ready, output)
  where
-  (ready, keys, output) = attentionHead scales input (a :> b :> Nil)
-  (address, results) = engine (pure (Row KeyQuery 0 2)) keys (query :> Nil)
-  (a, b) = head results
+  (ready, keys, output) = attentionHead scales input (head results)
+  (address, results) = engine (pure (Row KeyQuery 0 2)) keys ((query :> query :> Nil) :> Nil)
   query = delay (repeat 0) (asyncRam d2 ((\n -> if n == 0 then 0 else 1 :: Index 2) <$> address) queryWrite)
 
 -- | For measuring area and speed.

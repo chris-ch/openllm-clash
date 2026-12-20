@@ -5,16 +5,15 @@
 -- * 'Weights': a row is 1 or 3 beats of group scales, then 16 or 48 beats of 128 weights.
 -- * 'KeyQuery': a K vector is 2 beats of 64 INT8 values, used by two query heads at once.
 --
--- Element 0 is in the lowest bits of a beat. @positions@ is the number of token positions that share
--- each beat.
+-- Element 0 is in the lowest bits of a beat. The engine consists of @pairs@: each multiplies every beat by two vectors,
+-- for two token positions in 'Weights' mode, and for the two query heads of one position in 'KeyQuery' mode.
 module OpenLLM.Engine.Engine
-  ( Mode(..), Row(..), Beat, engine, engineTop
+  ( Mode(..), Row(..), Beat, engine, engineLatency, engineTop
   ) where
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe)
-import OpenLLM.Engine.Lane (Control(..), idle, lane)
-import OpenLLM.Engine.Rescaler (rescaler)
+import OpenLLM.Engine.Lane (Control(..), idle, lanePair)
 
 data Mode = Weights | KeyQuery
   deriving (Generic, NFDataX, Show, Eq)
@@ -31,17 +30,20 @@ type Beat = BitVector 512
 elements :: forall n b. (KnownNat n, KnownNat b) => BitVector (n * b) -> Vec n (BitVector b)
 elements = reverse . unpack
 
--- | For each position, the two sums are the two query heads in 'KeyQuery' mode. In 'Weights' mode only
--- the first one counts. Results appear 11 cycles after the last beat of a row.
+-- | Cycles from the last beat of a row until its sums.
+engineLatency :: SNat 13
+engineLatency = SNat
+
+-- | The two sums of a pair belong to its two vectors, or in 'KeyQuery' mode to the two query heads.
 engine
-  :: forall positions dom. HiddenClockResetEnable dom
+  :: forall pairs dom. HiddenClockResetEnable dom
   => Signal dom Row
   -> Signal dom (Maybe Beat)
-  -> Vec positions (Signal dom (Vec 128 (Signed 8)))
-     -- ^ read data, one cycle after the address. In 'KeyQuery' mode: 64 elements of each query head.
+  -> Vec pairs (Vec 2 (Signal dom (Vec 128 (Signed 8))))
+     -- ^ read data, one cycle after the address. 'KeyQuery' mode uses the first: 64 elements of each query head.
   -> ( Signal dom (Unsigned 6)       -- ^ read address for the vectors
-     , Vec positions (Signal dom (Maybe (Signed 32)), Signal dom (Maybe (Signed 32))) )
-engine row beats vectors = (dataCount, map position vectors)
+     , Vec pairs (Vec 2 (Signal dom (Maybe (Signed 32)))) )
+engine row beats vectors = (dataCount, map pair vectors)
  where
   counts :: Signal dom (Unsigned 2, Unsigned 6)
   counts = register (0, 0) (next <$> row <*> beats <*> counts)
@@ -97,22 +99,21 @@ engine row beats vectors = (dataCount, map position vectors)
   scales :: Signal dom (Vec 4 (Unsigned 8))
   scales = delay (repeat 0) (mux isWeights groupScales (pure (16 :> 16 :> 1 :> 1 :> Nil)))
 
-  position vector = (lane control2 operands firstVector scales, lane control2 operands secondVector scales)
+  pair vs = lanePair control2 operands (firstVector :> secondVector :> Nil) scales
    where
-    heads = splitAt d64 <$> vector
-    firstVector  = delay (repeat 0) (mux isWeights vector ((\(a, _) -> a ++ a) <$> heads))
-    secondVector = delay (repeat 0) ((\(_, b) -> b ++ b) <$> heads)
+    query = splitAt d64 <$> head vs
+    firstVector  = delay (repeat 0) (mux isWeights (head vs) ((\(a, _) -> a ++ a) <$> query))
+    secondVector = delay (repeat 0) (mux isWeights (last vs) ((\(_, b) -> b ++ b) <$> query))
 
--- | One position with its vector memory and output scaling, for measuring area and speed.
+-- | Four positions with their vector memories, for measuring area and speed. All vectors are written one by one.
 {-# ANN engineTop
   (Synthesize
     { t_name   = "engine"
     , t_inputs =
         [ PortName "clk", PortName "rst", PortName "en"
         , PortName "row", PortName "beat", PortName "vector_write"
-        , PortName "mantissa", PortName "shift"
         ]
-    , t_output = PortProduct "" [ PortName "projected", PortName "sum_a", PortName "sum_b" ]
+    , t_output = PortName "sums"
     }) #-}
 {-# OPAQUE engineTop #-}
 engineTop
@@ -121,12 +122,11 @@ engineTop
   -> Enable System
   -> Signal System Row
   -> Signal System (Maybe Beat)
-  -> Signal System (Maybe (Unsigned 6, Vec 128 (Signed 8)))
-  -> Signal System (Unsigned 16)
-  -> Signal System (Unsigned 6)
-  -> (Signal System (Maybe (Signed 32)), Signal System (Maybe (Signed 32)), Signal System (Maybe (Signed 32)))
-engineTop = exposeClockResetEnable $ \row beat vectorWrite mantissa amount ->
-  let vector = blockRam (replicate d64 (repeat 0)) address (register Nothing vectorWrite)
-      (address, outputs) = engine (register (Row Weights 1 16) row) (register Nothing beat) (vector :> Nil)
-      (a, b) = head outputs
-  in (rescaler a (register 0 mantissa) (register 0 amount), a, b)
+  -> Signal System (Maybe (Index 4, Unsigned 6, Vec 128 (Signed 8)))
+  -> Signal System (Vec 2 (Vec 2 (Maybe (Signed 32))))
+engineTop = exposeClockResetEnable $ \row beat vectorWrite ->
+  let memories = unconcat d2 (map memory indicesI)
+      memory i = blockRam (replicate d64 (repeat 0)) address (register Nothing (entryOf i <$> vectorWrite))
+      entryOf i w = case w of { Just (n, a, v) | n == i -> Just (a, v); _ -> Nothing }
+      (address, outputs) = engine (register (Row Weights 1 16) row) (register Nothing beat) memories
+  in register (repeat (repeat Nothing)) (bundle (map bundle outputs))
