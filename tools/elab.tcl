@@ -14,7 +14,7 @@ set_param general.maxThreads 1
 set_param synth.elaboration.rodinMoreOptions "rt::set_parameter max_loop_limit 5000000"
 
 # Project settings
-set PART "xck26-sfvc784-2LV-c" ;# Kria KV260
+set PART "xck26-sfvc784-2LV-c" ;# Kria KR260
 
 # Default values (relative to repository root)
 set DEFAULT_RTL_REL_DIR "temp/clash-verilog-model-110m/full/LLaMa2.Decoder.Decoder.topEntity"

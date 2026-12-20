@@ -28,7 +28,8 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | 8-bit linear group scales with one power of two per matrix | As good as the alternatives, and the simplest in hardware |
 | 2026-12-19 | INT8 activations, Q, K and V with one scale per vector; final since 2026-12-20 | Finer scales did not help, and 140 thinking problems show [no measurable loss](#larger-thinking-test) |
 | 2026-12-20 | Perplexity limit raised from 5% to 8% above the original | `w4a8` is at 6.9% without a visible effect on answers; the rest is for the rounding of step 1d |
-| 2026-12-19 | Prototype on the AMD Kria KV260 instead of a Virtex-7 board | Cheaper, more memory bandwidth, no PC needed; see [board choice](#board-choice-kv260) |
+| 2026-12-19 | Prototype on the AMD Kria KV260 instead of a Virtex-7 board | Cheaper, more memory bandwidth, no PC needed; see [board choice](#board-choice) |
+| 2026-12-20 | Use the AMD Kria KR260 instead of the KV260 | Same FPGA and memory, but in stock; see [change to the KR260](#change-to-the-kr260) |
 | 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
@@ -310,9 +311,9 @@ No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia,
 
 2026-12-20, phase 2. Clash code in [`haskell/project/openllm/OpenLLM/Engine`](../haskell/project/openllm/OpenLLM/Engine).
 One position per pass, 256 multipliers of 5 × 8 bits, with its vector memory and output scaling. Placed and routed
-alone for the KV260 with Vivado 2025.2 (`make synth-blocks`).
+alone for the KR260 with Vivado 2025.2 (`make synth-blocks`).
 
-| | Measured | Estimate | KV260 | Share |
+| | Measured | Estimate | KR260 | Share |
 | - | -------- | -------- | ----- | ----- |
 | Clock | 300 MHz met, 0.13 ns to spare | 240 MHz needed | | |
 | LUTs | 14,257 | 18,000 | 117,120 | 12% |
@@ -332,7 +333,7 @@ alone for the KV260 with Vivado 2025.2 (`make synth-blocks`).
 
 ### INT8 converter and V accumulation unit
 
-2026-12-20, phase 2. Each placed and routed alone for the KV260 (`make synth-blocks`).
+2026-12-20, phase 2. Each placed and routed alone for the KR260 (`make synth-blocks`).
 
 | | INT8 converter | V accumulation unit |
 | - | -------------- | ------------------- |
@@ -355,9 +356,9 @@ alone for the KV260 with Vivado 2025.2 (`make synth-blocks`).
 ### Attention head
 
 2026-12-20, phase 2. The complete path from Q, K and V to the result, for the two query heads that share a K and V
-head: engine, scores, exponentials and V accumulation unit. Placed and routed alone for the KV260.
+head: engine, scores, exponentials and V accumulation unit. Placed and routed alone for the KR260.
 
-| | Complete head | Share of the KV260 |
+| | Complete head | Share of the KR260 |
 | - | ------------ | ------------------ |
 | Clock | 300 MHz met, 0.09 ns to spare | |
 | LUTs | 17,500 | 15% |
@@ -382,7 +383,7 @@ engine.
 ### Vector unit
 
 2026-12-20, phase 2. One unit with four lanes for all element-wise work of a layer: RMSNorm, SiLU with the gated
-product, the rotary encoding and the residual addition. Placed and routed alone for the KV260.
+product, the rotary encoding and the residual addition. Placed and routed alone for the KR260.
 
 | | Measured | Estimate |
 | - | ------- | -------- |
@@ -408,7 +409,7 @@ product, the rotary encoding and the residual addition. Placed and routed alone 
 attention unit, one vector unit and one INT8 converter. Code in
 [`haskell/project/openllm/OpenLLM/Transformer`](../haskell/project/openllm/OpenLLM/Transformer).
 
-| | Complete layer unit | Share of the KV260 |
+| | Complete layer unit | Share of the KR260 |
 | - | ------------------ | ------------------ |
 | Clock | 300 MHz met, 0.02 ns to spare | |
 | LUTs | 26,285 | 22% |
@@ -433,7 +434,7 @@ attention unit, one vector unit and one INT8 converter. Code in
 2026-12-20, phase 2 and 4b. The same unit now also does the embedding, the loop over the layers, the final norm and the
 output projection, and keeps the 20 best candidates for the next token.
 
-| | Complete model | Share of the KV260 |
+| | Complete model | Share of the KR260 |
 | - | ------------- | ------------------ |
 | Clock | 300 MHz met, 0.005 ns to spare; 240 MHz needed | |
 | LUTs | 29,125 | 25% |
@@ -449,17 +450,17 @@ output projection, and keeps the 20 best candidates for the next token.
   A short run (40 candidates) and all tests were repeated after it.
 - **Time per token:** 14.85 million cycles with an almost empty context, so 62 ms or 16 tokens/s at 240 MHz. For a prompt
   token without output projection it is 12.26 million cycles, 51 ms. The simulated memory delivers one beat per
-  cycle, which at 240 MHz is 80% of the KV260's peak. The real memory is not measured yet.
+  cycle, which at 240 MHz is 80% of the KR260's peak. The real memory is not measured yet.
 - **Not covered at full size:** contexts beyond 48 positions. Small tests cover the attention unit up to 8,192 positions.
 - **Random choice on the ARM processor:** the hardware delivers the 20 best candidates, and software applies temperature
   and top-p. That is little work once per token, and saves an estimated 5,000 LUTs.
 - **Leading zeros again:** a 32-bit count in the INT8 converter held the first version at 292 MHz.
 
-Still missing: the connection to the KV260's memory ports and ARM processor, and the host software.
+Still missing: the connection to the KR260's memory ports and ARM processor, and the host software.
 
 ## Device choice and use of block RAM
 
-2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still
+2026-12-19. Replaced by the [Kria board decision](#board-choice), but the findings on block RAM and lookup still
 hold. Device figures are from AMD's DS180 v2.6.1.
 
 | | XC7V2000T (planned at the time) | XC7VX1140T | XC7VX690T |
@@ -506,20 +507,20 @@ the XC7V2000T's, unless some multipliers are built from LUTs. Two channels need 
 **Also noticed:** sampling keeps only the 20 largest logits, so the planned buffer for all 151,936 logits
 (75 BRAM36, over half of the block RAM estimate) could become a 20-entry sorted list.
 
-## Board choice: KV260
+## Board choice
 
 2026-12-19. Prices are from web search results and will change.
 
 | Board | Price | Why, or why not |
 | ----- | ----- | --------------- |
-| **AMD Kria KV260** | $249 list, about $284 at a distributor | 19.2 GB/s of DDR4, own ARM processor and Ethernet |
+| **AMD Kria KV260** (replaced by the [KR260](#change-to-the-kr260)) | $249 list, about $284 at a distributor | 19.2 GB/s of DDR4, own ARM processor and Ethernet |
 | AMD VC709 (XC7VX690T) | $6,700 used, about $8,760 new | Two DDR3 channels, but expensive and needs a PC with a PCIe slot |
 | XC7VX690T module | About $4,600 | Module only |
 | Alveo U50 or Varium C1100, used | From about $1,100 to $1,500 | Much faster memory, but needs a PC and possibly a paid licence |
 
 - **Speed (estimate):** 17 tokens/s with an empty context and 11 with a full one, against 11 and 7 for the
   Virtex-7 plan, because memory bandwidth is 50% higher.
-- **Evidence that it works:** a [published design](https://arxiv.org/abs/2502.10659) runs a 4-bit Llama 2 7B on this board at
+- **Evidence that it works:** a [published design](https://arxiv.org/abs/2502.10659) runs a 4-bit Llama 2 7B on the KV260 at
   about 5 tokens/s, at 300 MHz, with 67% of the LUTs and about 84% of the memory bandwidth. It runs without an
   operating system; we plan to use Linux, whose own memory traffic may cost some bandwidth.
 - **Tools checked:** Vivado 2025.2 on the development machine synthesised, placed and routed a one-multiplier design
@@ -527,3 +528,20 @@ the XC7V2000T's, unless some multipliers are built from LUTs. Two channels need 
   support only, not that our design fits or meets timing.
 - **Risks:** LUTs (51% estimated), the 240 MHz clock, and the bandwidth really reached through the four memory
   ports.
+
+### Change to the KR260
+
+2026-12-20. The KV260 (SK-KV260-G) has a lead time of 26 weeks, and Farnell and Mouser have none in stock. Farnell has
+the KR260 (SK-KR260-G) for slightly under CHF 350, about CHF 105 more than its KV260 price.
+
+| | KV260 | KR260 | Effect on this project |
+| - | ----- | ----- | ---------------------- |
+| FPGA | `xck26-sfvc784-2LV-c` | The same | None: all measured sizes and clock speeds still apply |
+| Memory | 4 GB of 64-bit DDR4-2400 | The same | None: the speed estimates still apply |
+| Network | 1 Ethernet port | 4 Ethernet ports and SFP+ | One port is enough |
+| Power supply | 12 V, 3 A | 12 V, 3 A; 5.5 mm plug, 2.5 mm pin, positive centre | May have to be ordered separately |
+
+- **Checked:** the FPGA part of both boards and the KR260's memory settings in the board files of Vivado 2025.2, and the
+  KR260 data sheet (DS988 v1.0). Nothing has been run on either board.
+- **What changes:** the board setting in Vivado and the Linux setup. The generated hardware stays the same.
+- **Measurements before this date** name the KR260 in this document, but were made for the FPGA part that both boards share.

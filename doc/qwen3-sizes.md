@@ -128,7 +128,7 @@ One address space, byte addresses, every region aligned to 4 KiB.
 | **End** | `0x53135000` | **1,393,774,592** |
 
 - Total: 1.39 GB (1.30 GiB), so addresses inside the image need 31 bits and 2 GB of DRAM is enough.
-- The KV260 has 4 GB in two halves of 2 GB. The image goes in the upper half, which starts at
+- The KR260 has 4 GB in two halves of 2 GB. The image goes in the upper half, which starts at
   `0x8_0000_0000`, and Linux keeps the lower half. The AXI adapter adds this base address.
 - Image loaded at start-up (everything before the KV cache): 916,672,512 bytes (917 MB).
 
@@ -186,7 +186,7 @@ Order: `[layer][KV head][position][element]`.
 | ---- | ----- |
 | Memory ports of the design | 1, shared by weights and KV cache |
 | Data width | 512 bits |
-| Ports on the KV260 | 4 × 128 bits, joined by an adapter outside the Clash design |
+| Ports on the KR260 | 4 × 128 bits, joined by an adapter outside the Clash design |
 | Address width | 32 bits (31 used) |
 | Longest burst | **64 beats (4 KiB)** |
 | Bursts to read all weights once | 223,142 |
@@ -215,7 +215,7 @@ where rows start.
 | **Total** | | **1,504,976** (1.5 Mb) |
 
 Sampling only uses the 20 largest logits, so they are kept in a sorted list while the output projection
-runs. A buffer for all 151,936 logits would need 75 of the KV260's 144 block RAMs.
+runs. A buffer for all 151,936 logits would need 75 of the KR260's 144 block RAMs.
 
 ## 7. Compute units
 
@@ -252,8 +252,8 @@ passes are long sequential reads.
 
 ## 8. Work and time per token
 
-Estimates for the KV260: 64-bit DDR4-2400 (19.2 GB/s) at 80% efficiency (15.36 GB/s), and a 240 MHz clock. A
-[published design](https://arxiv.org/abs/2502.10659) for this board reports about 84% efficiency at 300 MHz,
+Estimates for the KR260: 64-bit DDR4-2400 (19.2 GB/s) at 80% efficiency (15.36 GB/s), and a 240 MHz clock. A
+[published design](https://arxiv.org/abs/2502.10659) for the KV260, which has the same FPGA and memory, reports about 84% efficiency at 300 MHz,
 without an operating system.
 
 | Work | Amount |
@@ -317,12 +317,12 @@ Upper limits with an empty context, at 80% efficiency, if the port width and eng
 | Memory | Peak | Tokens/s |
 | ------ | ---- | -------- |
 | One 64-bit DDR3-1600 | 12.8 GB/s | 11 |
-| One 64-bit DDR4-2400 (KV260) | 19.2 GB/s | 16 |
+| One 64-bit DDR4-2400 (KR260) | 19.2 GB/s | 16 |
 | Two 64-bit DDR3-1600 | 25.6 GB/s | 21 |
 
 ## 9. FPGA resources
 
-Rough estimates for the KV260 (XCK26), one position per pass, excluding the AXI adapter. The memory
+Rough estimates for the KR260 (XCK26), one position per pass, excluding the AXI adapter. The memory
 controller and the host processor are hard blocks outside the programmable logic.
 Phase 2 replaces them with synthesis results: so far the rows marked **measured**.
 

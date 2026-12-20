@@ -129,7 +129,7 @@ test-full: ## Run the full tests on the 260K model
 synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 	$(CONTAINER) ./synth.sh $(MODEL) $(MODE)
 
-synth-blocks: ## Size and speed of the Qwen3 blocks on the KV260, needs Vivado, about 6 minutes (MHZ=300)
+synth-blocks: ## Size and speed of the Qwen3 blocks on the KR260, needs Vivado, about 6 minutes (MHZ=300)
 	$(CONTAINER) ./synth.sh model-nano blocks
 	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer
 

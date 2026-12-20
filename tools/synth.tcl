@@ -1,4 +1,4 @@
-# tools/synth.tcl -- synthesise, place and route one generated block on its own, for the KV260.
+# tools/synth.tcl -- synthesise, place and route one generated block on its own, for the KR260.
 #
 #   vivado -mode batch -source tools/synth.tcl -tclargs <verilog dir> <top module> <report dir> [MHz]
 #

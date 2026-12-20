@@ -16,7 +16,7 @@ The first product target is **Qwen3-1.7B**, with thinking mode. Work is planned 
 - Memory access: one 512-bit AXI port, bursts of at most 64 beats (4 KiB)
 - Addressing: 32 bits inside the 1.39 GB image; an adapter adds the board's base address
 
-**Performance target** (estimates for the KV260)
+**Performance target** (estimates for the KR260)
 
 - Generation: 17 tokens/s with an empty context, 13 tokens/s at 4k, 11 tokens/s at 8k
 - Wait before the first output token: 5 s for a 100-token prompt, 52 s for 1,000 tokens
@@ -24,7 +24,7 @@ The first product target is **Qwen3-1.7B**, with thinking mode. Work is planned 
 
 **Prototype platform**
 
-- AMD Kria KV260: 4 GB of DDR4, ARM processor running Linux, about $250 to $285
+- AMD Kria KR260: 4 GB of DDR4, ARM processor running Linux, about $350
 - Vivado 2025.2, no licence needed
 
 **Not yet decided for Qwen3**
@@ -103,7 +103,7 @@ Two figures were found to be wrong:
 
 **Development Path**
 
-- Phase 1: Block-level validation on Kria KV260 (individual blocks only — KV260 cannot fit full 7B decoder) → 3 months
+- Phase 1: Block-level validation on Kria KR260 (individual blocks only — KR260 cannot fit full 7B decoder) → 3 months
 - Phase 2: Custom ZU9EG board prototype (5 units) → 6 months, $120k NRE
 - Phase 3: First production batch (100 units) → target retail $1,799, 12 months total timeline
 

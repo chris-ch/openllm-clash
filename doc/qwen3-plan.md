@@ -17,7 +17,7 @@ Performance and resource figures in this document are estimates. Nothing has bee
 | Compute | One shared engine with 256 multipliers |
 | Thinking mode | Required |
 | Context | 8,192 tokens, configurable (the model itself allows 40,960) |
-| Prototype board | AMD Kria KV260 (`xck26-sfvc784-2LV-c`), Vivado 2025.2 without a licence |
+| Prototype board | AMD Kria KR260 (`xck26-sfvc784-2LV-c`), Vivado 2025.2 without a licence |
 | Memory | 4 GB of 64-bit DDR4-2400: 19.2 GB/s peak, 15.36 GB/s assumed (80%) |
 | Clock | 240 MHz, needed to keep up with the memory; 300 MHz would cover its peak |
 
@@ -63,7 +63,7 @@ loaded from DRAM.
 
 - **Too many multipliers.** Every Q, K and V head has its own 64-lane `parallel64RowProcessor`, and
   the output projection has another. For Qwen3 that is 33 engines, 2,112 lanes and about 4,200 DSPs,
-  against 1,248 on the KV260. All of them wait on the same weights port.
+  against 1,248 on the KR260. All of them wait on the same weights port.
 - **Slow FFN.** `FFNProjector` uses 4 lanes. The Qwen3 FFN would take 264 million cycles per token,
   or 1.3 s at 200 MHz.
 - **Slow attention.** `KVCacheBankController` handles one element per cycle, about 300 cycles per
@@ -109,8 +109,8 @@ The target architecture avoids this in three ways:
 - **RoPE ordering.** The RTL rotates adjacent pairs (0,1), (2,3)…. Hugging Face weights pair element
   `i` with `i + 64`. The converter must reorder the Q and K rows and the QK-Norm weights to match.
 - **Sampling.** Keep only the 20 best candidates instead of all 151,936 logits, which would need over half
-  of the KV260's block RAM.
-- **Host software.** Runs on the KV260's own ARM processor, under Linux. New safetensors converter, byte-level BPE tokenizer, chat template and stop tokens.
+  of the KR260's block RAM.
+- **Host software.** Runs on the KR260's own ARM processor, under Linux. New safetensors converter, byte-level BPE tokenizer, chat template and stop tokens.
 
 ## Phases
 
@@ -180,7 +180,7 @@ reference. Items below that only concern the migration are no longer needed.
 
 - [ ] Size every accumulator from its inputs and term count, and add worst-case tests
 - [x] Build the engine with 256 multipliers, checked against the test vectors: 14,257 LUTs, 300 MHz on the
-      KV260 ([results](qwen3-results.md#shared-engine))
+      KR260 ([results](qwen3-results.md#shared-engine))
 - [x] Build the INT8 converter and the V accumulation unit, checked against the test vectors: 1,547 and 3,245
       LUTs, 300 MHz ([results](qwen3-results.md#int8-converter-and-v-accumulation-unit))
 - [x] Build the scores and exponentials, and connect them to the engine and the V accumulation unit as a complete
@@ -197,7 +197,7 @@ reference. Items below that only concern the migration are no longer needed.
 - [x] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers
 - [x] Make the number of positions per pass a parameter of the engine; the first version uses 1
-- [ ] Synthesise for the KV260 and record area and timing; if it does not fit, stop and revise the engine
+- [ ] Synthesise for the KR260 and record area and timing; if it does not fit, stop and revise the engine
 
 **Done when** `make test` passes, the 260K model matches a Python model using the same INT8 activations,
 its generated text stays sensible, and synthesis finishes with one engine at 240 MHz or more. The
@@ -241,7 +241,7 @@ checks should use single layers, or Verilator on the generated Verilog.
 - [ ] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
 - [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
 - [ ] Add the control registers the ARM processor uses to start the accelerator and read tokens
-- [ ] Place and route for the KV260
+- [ ] Place and route for the KR260
 
 **Done when** timing closes at 240 MHz or more with the memory adapter included.
 

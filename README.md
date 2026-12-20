@@ -231,9 +231,9 @@ Clash normalization is RAM-intensive for large models, and runtime scales signif
 
 ### Target device
 
-This section covers the earlier Llama 2 work. Qwen3 targets the KV260 (see [below](#prototype-board-for-qwen3-17b)).
+This section covers the earlier Llama 2 work. Qwen3 targets the KR260 (see [below](#prototype-board-for-qwen3-17b)).
 
-When these runs were made, the KV260's part was not in the free Vivado part list, so they used
+When these runs were made, the Kria boards' part was not in the free Vivado part list, so they used
 **`xczu7ev-ffvc1156-3-e`**.
 
 | Feature | Original target (ZU9EG) | Recommended (ZU7EV-3-E) |
@@ -247,24 +247,25 @@ When these runs were made, the KV260's part was not in the free Vivado part list
 The ZU9EG has more DSPs and logic, but it is not in the WebPACK part list at all. The
 ZU7EV-3-E compensates with the highest speed grade (critical for AXI streaming and
 row-wise burst throughput) and 96 UltraRAM blocks, which are well-suited for KV cache
-storage. The ZU5EG (`xczu5eg-sfvc784-2-e`) is the closest K26/KV260 proxy but offers
+storage. The ZU5EG (`xczu5eg-sfvc784-2-e`) is the closest K26 proxy but offers
 fewer resources and a lower speed grade — it is outclassed by the ZU7EV for this workload.
 
 
 ### Prototype board for Qwen3-1.7B
 
 <p align="center">
-  <img src="doc/SK-KV260-G.jpeg" width="480" alt="AMD Kria KV260 board: the module with the FPGA sits under the fan, with Ethernet, USB, HDMI and DisplayPort connectors along the front edge">
+  <img src="doc/SK-KR260-G.jpeg" width="480" alt="AMD Kria KR260 board: the module with the FPGA sits under the fan, with four Ethernet ports, four USB ports, DisplayPort and the power socket along the front edge">
 </p>
 
 <p align="center">
-  <sub>AMD Kria KV260 Vision AI Starter Kit (SK-KV260-G). Picture: AMD. This project is not affiliated with or
+  <sub>AMD Kria KR260 Robotics Starter Kit (SK-KR260-G). Picture: AMD, data sheet DS988. This project is not affiliated with or
   endorsed by AMD.</sub>
 </p>
 
-The Qwen3 work targets the **AMD Kria KV260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,248 DSPs, 144 block RAMs,
+The Qwen3 work targets the **AMD Kria KR260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,248 DSPs, 144 block RAMs,
 64 UltraRAMs, 4 GB of DDR4 and an ARM processor that runs Linux. Vivado 2025.2 supports this part without a
 licence, up to and including the bitstream. `tools/elab.tcl` uses it by default.
+The KV260 carries the same K26 module, so the same results apply to it.
 
 ## Moving to Qwen3-1.7B
 
@@ -273,7 +274,7 @@ licence, up to and including the bitstream. `tools/elab.tcl` uses it by default.
 | Weights | 8-bit, ~7 GB | 4-bit, ~0.9 GB |
 | Activations at the multipliers | 32-bit | INT8 |
 | KV cache at 4K context | 32-bit, 4 GiB | INT8, 224 MiB |
-| Estimated speed on the KV260 | Not planned | 13–17 tokens/s |
+| Estimated speed on the KR260 | Not planned | 13–17 tokens/s |
 
 The main changes are one shared compute engine in place of one per head, wider accumulators, the new
 data formats, QK-Norm, and a new converter and tokenizer. Details, phases and open decisions are
