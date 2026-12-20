@@ -174,6 +174,10 @@ chain of reasoning. If the limits are missed, consider 5- or 6-bit weights, or t
 
 Keeps the existing tests as the reference while the architecture changes.
 
+**Changed on 2026-12-20:** instead of moving the Llama design over step by step, the Qwen3 layer is built new from
+tested blocks (`OpenLLM.*`), with the 4-bit and INT8 formats of phase 3 from the start. The Python model is the
+reference. Items below that only concern the migration are no longer needed.
+
 - [ ] Size every accumulator from its inputs and term count, and add worst-case tests
 - [x] Build the engine with 256 multipliers, checked against the test vectors: 14,257 LUTs, 300 MHz on the
       KV260 ([results](qwen3-results.md#shared-engine))
@@ -184,11 +188,13 @@ Keeps the existing tests as the reference while the architecture changes.
       ([results](qwen3-results.md#attention-head))
 - [x] Build the vector unit for RMSNorm, SiLU, the rotary encoding and additions, checked against the test vectors:
       3,239 LUTs, 300 MHz ([results](qwen3-results.md#vector-unit))
-- [ ] Quantise activations to INT8 at the engine input
+- [x] Connect all blocks into a complete Qwen3 layer. With real weights at full size it matches the Python model exactly:
+      26,285 LUTs, 300 MHz ([results](qwen3-results.md#complete-layer))
+- [x] Quantise activations to INT8 at the engine input
 - [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
-- [ ] Move the Q·K product onto it and connect the V accumulation unit
-- [ ] Compute attention in two passes per KV head: all K, then all V
-- [ ] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
+- [x] Move the Q·K product onto it and connect the V accumulation unit
+- [x] Compute attention in two passes per KV head: all K, then all V
+- [x] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers
 - [x] Make the number of positions per pass a parameter of the engine; the first version uses 1
 - [ ] Synthesise for the KV260 and record area and timing; if it does not fit, stop and revise the engine
@@ -199,9 +205,9 @@ current 260K reference values assume 32-bit activations, so they must be regener
 
 ### Phase 3: 4-bit weights and INT8 KV cache
 
-- [ ] Add the 4-bit row format, its DRAM layout and its parser
-- [ ] Apply group scales inside the engine
-- [ ] Quantise K and V on write; apply the scales on read
+- [x] Add the 4-bit row format, its DRAM layout and its parser
+- [x] Apply group scales inside the engine
+- [x] Quantise K and V on write; apply the scales on read
 - [ ] Extend the layout round-trip tests to both formats
 
 **Done when** the RTL matches the Python model exactly on a nano-sized model using both formats.
@@ -218,7 +224,7 @@ current 260K reference values assume 32-bit activations, so they must be regener
 
 - [ ] Add `model-qwen3-nano` ([dimensions](qwen3-sizes.md#10-test-configuration)) and
       `model-qwen3-1b7` configurations
-- [ ] Add QK-Norm
+- [x] Add QK-Norm
 - [ ] Skip the output projection for all prompt tokens except the last
 - [ ] Replace the logits buffer with a sorted list of the 20 best candidates
 

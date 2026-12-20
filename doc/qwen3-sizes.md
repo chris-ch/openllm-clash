@@ -170,6 +170,16 @@ Order: `[layer][KV head][position][element]`.
 | 4,096 | 227.5 MiB |
 | 8,192 | 455.0 MiB |
 
+### Order of the values
+
+- Every beat holds its first element in the lowest bits. The first weight of a byte is in its low half.
+- Rows of Q and K and the weights of their norms are reordered within each head, so that element `i + 64` follows
+  element `i`. Cos and sin alternate, for pairs 0 to 63.
+- The beat after the K-norm weights holds the exponents of the layer's 7 matrices, one byte each: Q, K, V, WO, W1, W2, W3.
+- A K or V scale is 16 bits: the mantissa in the low 11, the exponent in the high 5.
+
+[`python/layer_vectors.py`](../python/layer_vectors.py) writes a layer in this format.
+
 ### AXI
 
 | Item | Value |
@@ -261,7 +271,7 @@ without an operating system.
 | Read layer weights | 48.7 ms |
 | Read output projection | 10.8 ms |
 | Read KV cache at 8,192 positions | 31.1 ms |
-| Vector unit, not overlapped (209,408 cycles) | 0.9 ms |
+| Vector work and waiting, not overlapped (**measured**: 19,547 cycles per layer) | 2.3 ms |
 | Sampling from 20 candidates | Under 0.1 ms |
 
 | Tokens in context | Time per token | Tokens/s |
@@ -318,22 +328,16 @@ Phase 2 replaces them with synthesis results: so far the rows marked **measured*
 
 | Block | LUTs | DSPs | BRAM36 |
 | ----- | ---- | ---- | ------ |
-| Shared engine, with its vector memory and output scaling (**measured**) | 14,181 | 10 | 15 |
-| V accumulation unit (**measured**) | 3,245 | 134 | 0 |
-| INT8 converter (**measured**; also 2 UltraRAMs) | 1,547 | 8 | 0 |
-| Vector unit: norms, SiLU, rotary, additions (**measured**) | 3,239 | 29 | 2.5 |
-| Softmax and sampler | 5,000 | 20 | 2 |
-| Wide vector buffers (LUT RAM) | 4,000 | 0 | 0 |
-| Hidden state, wide results, SiLU buffers | 500 | 0 | 14 |
-| Attention scores (memory **measured**: 2 UltraRAMs) | 200 | 0 | 0 |
+| Complete layer unit: engine, attention, vector unit, INT8 converter, all their buffers (**measured**) | 26,285 | 189 | 17 |
+| Sampler | 5,000 | 20 | 2 |
 | Sampling candidates | 1,000 | 0 | 0 |
-| FIFOs, address generation, control | 15,000 | 0 | 16 |
-| **Total** | **47,900** | **201** | **49.5** |
+| FIFOs, memory ports, remaining control | 15,000 | 0 | 16 |
+| **Total** | **47,300** | **209** | **35** |
 | Available | 117,120 | 1,248 | 144 |
-| Share | 41% | 16% | 34% |
+| Share | 40% | 17% | 24% |
 
-There are also 64 UltraRAM blocks (288 Kb each), of which the INT8 converter and the scores use
-2 each. LUTs are the tightest resource: the published
+There are also 64 UltraRAM blocks (288 Kb each), of which the layer unit uses 6. The
+blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). LUTs are the tightest resource: the published
 design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.
 
 ## 10. Test configuration

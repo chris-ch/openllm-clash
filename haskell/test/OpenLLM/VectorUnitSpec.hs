@@ -41,7 +41,7 @@ flat = P.concatMap (\(a, b) -> [a, b])
 steps :: Job -> [Step]
 steps job = case job of
   Norm xs ws -> [Ready] P.++ groups (Measure size) xs xs P.++ [Ready] P.++ groups Normalise xs ws
-   where size = if P.length xs == 2048 then Elements2048 else Elements128
+   where size = case P.length xs of { 128 -> Elements128; 512 -> Elements512; _ -> Elements2048 }
   Gate gs us -> groups Activate gs us
   Turn ps cs -> groups Rotate (flat ps) (flat cs)
   Sum xs ys  -> groups Add xs ys
@@ -125,6 +125,7 @@ spec = describe "Vector unit" $ do
  where
   anyJob = oneof
     [ Norm <$> numbers 128 <*> numbers 128
+    , Norm <$> numbers 512 <*> numbers 512
     , sized' (\n -> Gate <$> oneof [numbers n, vectorOf n (choose (-1100000, 1100000))] <*> numbers n)
     , sized' (\n -> Turn <$> (P.zip <$> numbers (n `div` 2) <*> numbers (n `div` 2)) <*> vectorOf (n `div` 2) turn)
     , sized' (\n -> Sum <$> numbers n <*> numbers n) ]

@@ -119,6 +119,7 @@ case $MODE in
     clash_run "value_sum" project/openllm/OpenLLM/ValueSum.hs      valueSumTop
     clash_run "attention_head" project/openllm/OpenLLM/AttentionHead.hs attentionHeadTop
     clash_run "vector_unit" project/openllm/OpenLLM/VectorUnit.hs vectorUnitTop
+    clash_run "layer" project/openllm/OpenLLM/Layer/Layer.hs layerTop
     ;;
 
   full)

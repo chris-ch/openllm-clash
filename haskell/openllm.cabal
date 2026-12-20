@@ -155,6 +155,10 @@ library
       OpenLLM.Engine.Lane
       OpenLLM.Engine.Rescale
       OpenLLM.Exponential
+      OpenLLM.Layer.Layer
+      OpenLLM.Layer.Layout
+      OpenLLM.Layer.Program
+      OpenLLM.Layer.Reader
       OpenLLM.Quantise
       OpenLLM.Scores
       OpenLLM.ValueSum
@@ -213,8 +217,10 @@ test-suite openllm-test
       OpenLLM.AttentionHeadSpec
       OpenLLM.EngineSpec
       OpenLLM.ExponentialSpec
+      OpenLLM.LayerSpec
       OpenLLM.QuantiseSpec
       OpenLLM.Reference
+      OpenLLM.ReferenceLayer
       OpenLLM.ValueSumSpec
       OpenLLM.VectorUnitSpec
       OpenLLM.Vectors
@@ -225,6 +231,7 @@ test-suite openllm-test
   build-depends:
       base
     , clash-prelude
+    , containers
     , hspec
     , openllm
     , QuickCheck

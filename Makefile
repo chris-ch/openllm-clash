@@ -23,7 +23,7 @@ PYTHON  := uv run --project python python
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
-.PHONY: help image build run test test-full synth synth-blocks shell \
+.PHONY: help image build run test test-full synth synth-blocks check-layer shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -129,7 +129,12 @@ synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 
 synth-blocks: ## Size and speed of the Qwen3 blocks on the KV260, needs Vivado, about 6 minutes (MHZ=300)
 	$(CONTAINER) ./synth.sh model-nano blocks
-	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit
+	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit layer
+
+check-layer: ## Simulate one full-size layer with real weights, needs Vivado and the model, takes some minutes
+	$(CONTAINER) ./synth.sh model-nano blocks
+	$(PYTHON) python/layer_vectors.py
+	tools/simulate-layer.sh
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash

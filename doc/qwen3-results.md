@@ -402,6 +402,35 @@ product, the rotary encoding and the residual addition. Placed and routed alone 
 - **Leading zeros:** counting them over 64 bits in one cycle limited the first version to 154 MHz. Counting within
   each byte first, over two cycles, solved it.
 
+### Complete layer
+
+2026-12-20, phase 2. All blocks connected, with a controller that runs a program of about 30 steps on one engine, one
+attention unit, one vector unit and one INT8 converter. Code in
+[`haskell/project/openllm/OpenLLM/Layer`](../haskell/project/openllm/OpenLLM/Layer).
+
+| | Complete layer unit | Share of the KV260 |
+| - | ------------------ | ------------------ |
+| Clock | 300 MHz met, 0.02 ns to spare | |
+| LUTs | 26,285 | 22% |
+| Registers | 28,271 | 12% |
+| DSPs | 189 | 15% |
+| Memory | 17 block RAMs, 6 UltraRAMs | 12%, 9% |
+
+- **Real weights, full size:** layer 2 of the quantised model, on the last of 48 tokens of a real text, simulated from
+  the generated Verilog (`make check-layer`). All 2,048 values of the hidden state, the new K and V vectors and their
+  scales match the Python model.
+- **Small random layers** (512 elements, 4 query heads) run in `make test` against the plain-integer reference: from an
+  empty cache, and across a block of 32 positions with a memory that stalls and delays writes.
+- **Deliberate faults:** a scale written to the wrong place was caught. Not waiting for K and V to reach DRAM was first
+  missed, because the simulated memory wrote too quickly. With 1,000 cycles of delay it is caught.
+- **Time:** 439,184 cycles for that layer, with a memory that delivers one beat per cycle after 100 cycles. Reading takes
+  419,637 of them. The other 19,547 are vector work and waiting, 2.3 ms per token at 240 MHz instead of the 0.9 ms
+  estimated. With the output projection that gives about 16 tokens/s at this position.
+- **Margin:** 0.02 ns at 300 MHz is nothing, but at the 240 MHz we need there is 0.8 ns.
+
+Still missing around the layer: embedding, final norm, output projection, sampling, the loop over the layers, and the
+connection to the KV260's memory ports.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still

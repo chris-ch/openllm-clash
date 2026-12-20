@@ -10,6 +10,7 @@ import qualified LLaMa2.Layer.TransformerLayer.ControlOneHeadSpec (spec)
 import qualified OpenLLM.AttentionHeadSpec (spec)
 import qualified OpenLLM.EngineSpec (spec)
 import qualified OpenLLM.ExponentialSpec (spec)
+import qualified OpenLLM.LayerSpec (spec)
 import qualified OpenLLM.QuantiseSpec (spec)
 import qualified OpenLLM.ValueSumSpec (spec)
 import qualified OpenLLM.VectorUnitSpec (spec)
@@ -29,6 +30,7 @@ main = hspec $ do
   OpenLLM.AttentionHeadSpec.spec
   OpenLLM.EngineSpec.spec
   OpenLLM.ExponentialSpec.spec
+  OpenLLM.LayerSpec.spec
   OpenLLM.QuantiseSpec.spec
   OpenLLM.ValueSumSpec.spec
   OpenLLM.VectorUnitSpec.spec
