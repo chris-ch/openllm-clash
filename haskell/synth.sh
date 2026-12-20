@@ -8,7 +8,7 @@
 #   - At least 64 GB RAM recommended for MODEL_260K full elaboration
 #
 # Usage:
-#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical|engine]
+#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical|blocks]
 #
 #   full (default): synthesise the complete decoder in one Clash invocation.
 #
@@ -24,7 +24,7 @@
 #       4. layer_runner       (LayerRunner.hs)
 #       5. decoder/topEntity  (Decoder.hs)
 #
-#   engine: only the shared compute engine (OpenLLM/Engine); the same for every model.
+#   blocks: the new blocks for Qwen3 (OpenLLM), which are the same for every model.
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
@@ -48,8 +48,8 @@ case $MODEL in
 esac
 
 case $MODE in
-  full|hierarchical|engine) ;;
-  *) echo "Unknown mode: $MODE (use 'full', 'hierarchical' or 'engine')"; exit 1 ;;
+  full|hierarchical|blocks) ;;
+  *) echo "Unknown mode: $MODE (use 'full', 'hierarchical' or 'blocks')"; exit 1 ;;
 esac
 
 echo "=== Clash Verilog synthesis: $MODEL ($MODE) ==="
@@ -113,8 +113,10 @@ clash_run() {
 }
 
 case $MODE in
-  engine)
-    clash_run "engine" project/openllm/OpenLLM/Engine/Engine.hs engineTop
+  blocks)
+    clash_run "engine"    project/openllm/OpenLLM/Engine/Engine.hs engineTop
+    clash_run "quantiser" project/openllm/OpenLLM/Quantise.hs      quantiserTop
+    clash_run "value_sum" project/openllm/OpenLLM/ValueSum.hs      valueSumTop
     ;;
 
   full)

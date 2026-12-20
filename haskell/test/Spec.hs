@@ -8,6 +8,8 @@ import qualified LLaMa2.Numeric.OperationsSpec (spec)
 import qualified LLaMa2.Numeric.RmsNormSeqSpec (spec)
 import qualified LLaMa2.Layer.TransformerLayer.ControlOneHeadSpec (spec)
 import qualified OpenLLM.EngineSpec (spec)
+import qualified OpenLLM.QuantiseSpec (spec)
+import qualified OpenLLM.ValueSumSpec (spec)
 import qualified Simulation.AxiWriteMasterSpec (spec)
 import qualified Simulation.DRAMBackedAxiSlaveSpec  (spec)
 import qualified LLaMa2.Memory.WeightsLayoutSpec (spec)
@@ -22,6 +24,8 @@ import qualified LLaMa2.Layer.Attention.WeightLoaderDebugSpec (spec)
 main :: IO ()
 main = hspec $ do
   OpenLLM.EngineSpec.spec
+  OpenLLM.QuantiseSpec.spec
+  OpenLLM.ValueSumSpec.spec
   LLaMa2.Layer.TransformerLayerSpec.spec
   LLaMa2.Layer.TransformerLayer.ControlOneHeadSpec.spec
   LLaMa2.Numeric.OperationsSpec.spec

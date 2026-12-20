@@ -177,9 +177,11 @@ Keeps the existing tests as the reference while the architecture changes.
 - [ ] Size every accumulator from its inputs and term count, and add worst-case tests
 - [x] Build the engine with 256 multipliers, checked against the test vectors: 14,257 LUTs, 300 MHz on the
       KV260 ([results](qwen3-results.md#shared-engine))
+- [x] Build the INT8 converter and the V accumulation unit, checked against the test vectors: 1,547 and 3,245
+      LUTs, 300 MHz ([results](qwen3-results.md#int8-converter-and-v-accumulation-unit))
 - [ ] Quantise activations to INT8 at the engine input
 - [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
-- [ ] Move the Q·K product onto it and build the separate V accumulation unit
+- [ ] Move the Q·K product onto it and connect the V accumulation unit
 - [ ] Compute attention in two passes per KV head: all K, then all V
 - [ ] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers

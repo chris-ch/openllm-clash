@@ -1,0 +1,59 @@
+{-# LANGUAGE NoStarIsType #-}
+-- | Small pipelined building blocks with the rounding rules of doc/qwen3-numerics.md.
+module OpenLLM.Arithmetic
+  ( saturate, roundShift, divider, after
+  ) where
+
+import Clash.Prelude
+
+-- | Clip to a narrower format.
+saturate :: forall a b. (KnownNat a, KnownNat b) => Signed a -> Signed b
+saturate x
+  | resize kept == x = kept
+  | x < 0            = minBound
+  | otherwise        = maxBound
+ where kept = resize x
+
+-- | Delay a flag, for matching the latency of a pipeline.
+after :: HiddenClockResetEnable dom => SNat n -> Signal dom Bool -> Signal dom Bool
+after n flag = foldl (\s _ -> register False s) flag (replicate n ())
+
+-- | round(x, n), that is (x + 2^(n-1)) >> n, then saturated. Takes 3 cycles. The type of x must have two
+-- bits more than its largest value needs.
+roundShift
+  :: forall a b dom. (HiddenClockResetEnable dom, KnownNat a, KnownNat b)
+  => Signal dom (Signed a)
+  -> Signal dom (Unsigned 6)
+  -> Signal dom (Signed b)
+roundShift x n = delay 0 ((\v -> saturate ((v + 1) `shiftR` 1)) <$> fine)
+ where
+  -- Doubling first makes a shift by 0 fall out of the same rounding step: ((2x >> n) + 1) >> 1.
+  coarse, fine :: Signal dom (Signed a)
+  coarse = delay 0 ((\v s -> (v `shiftL` 1) `shiftR` fromIntegral (s .&. 56)) <$> x <*> n)
+  fine = delay 0 ((\v s -> v `shiftR` fromIntegral (s .&. 7)) <$> coarse <*> delay 0 n)
+
+-- | Unsigned division, rounded down, one quotient bit per cycle. The quotient must fit in 19 bits, and the
+-- next division must wait for the result, which appears 20 cycles after the request.
+divider
+  :: forall dom. HiddenClockResetEnable dom
+  => Signal dom (Maybe (Unsigned 40, Unsigned 24))
+  -> Signal dom (Maybe (Unsigned 19))
+divider request = (\n (_, q, _) -> if n == 1 then Just q else Nothing) <$> remaining <*> work
+ where
+  remaining :: Signal dom (Unsigned 5)
+  remaining = register 0 (count <$> request <*> remaining)
+  count (Just _) _ = 20
+  count Nothing  n = if n == 0 then 0 else n - 1
+
+  work :: Signal dom (Unsigned 25, Unsigned 19, Unsigned 24)
+  work = delay (0, 0, 1) (step <$> request <*> remaining <*> work)
+
+  step (Just (top, bottom)) _ _ = (resize (top `shiftR` 19), truncateB top, bottom)
+  step Nothing n (rest, bits, bottom)
+    | n <= 1 = (rest, bits, bottom)
+    | enough = (truncateB (grown - extend bottom), shifted .|. 1, bottom)
+    | otherwise = (truncateB grown, shifted, bottom)
+   where
+    grown = (extend rest `shiftL` 1) .|. (if msb bits == 1 then 1 else 0) :: Unsigned 26
+    enough = grown >= extend bottom
+    shifted = bits `shiftL` 1

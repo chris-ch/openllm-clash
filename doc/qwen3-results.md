@@ -310,7 +310,7 @@ No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia,
 
 2026-12-20, phase 2. Clash code in [`haskell/project/openllm/OpenLLM/Engine`](../haskell/project/openllm/OpenLLM/Engine).
 One position per pass, 256 multipliers of 5 × 8 bits, with its vector memory and output scaling. Placed and routed
-alone for the KV260 with Vivado 2025.2 (`make synth-engine`).
+alone for the KV260 with Vivado 2025.2 (`make synth-blocks`).
 
 | | Measured | Estimate | KV260 | Share |
 | - | -------- | -------- | ----- | ----- |
@@ -329,6 +329,28 @@ alone for the KV260 with Vivado 2025.2 (`make synth-engine`).
   240 MHz is 25%.
 - **Four positions need DSPs.** Four copies in LUTs would take about half the chip. With two products per DSP, the
   engine would need about 512 DSPs instead, next to 512 for the V accumulation unit, of 1,248.
+
+### INT8 converter and V accumulation unit
+
+2026-12-20, phase 2. Each placed and routed alone for the KV260 (`make synth-blocks`).
+
+| | INT8 converter | V accumulation unit |
+| - | -------------- | ------------------- |
+| Clock | 300 MHz met, 0.06 ns to spare | 300 MHz met, 0.07 ns to spare |
+| LUTs | 1,547 | 3,245 (estimate 4,000) |
+| Registers | 1,363 | 9,908 |
+| DSPs | 8 | 134 (estimate 128) |
+| Memory | 2 UltraRAMs | None |
+
+- **Bit-exact:** both reproduce the Python model's test vectors. Random tests compare them with a separate reference
+  in plain integers, written from [qwen3-numerics.md](qwen3-numerics.md). Two faults added on purpose were both caught.
+- **INT8 converter:** takes 4 values per cycle and stores the vector, because the scale depends on its largest value.
+  It then delivers 4 values per cycle, after about 50 cycles for two divisions.
+- **V accumulation unit:** takes one beat per cycle for two query heads, and needs about 200 cycles after the last one
+  to deliver 128 results each.
+- **The swap trick:** each DSP alternates two sums, one for each half of the vector. Reading both through a selector
+  cost 6,600 LUTs; adding zero once swaps them for free.
+- **Waiting time:** if nothing overlaps, the converter adds about 0.7 ms per token and the V unit 0.2 ms, of 60 ms.
 
 ## Device choice and use of block RAM
 

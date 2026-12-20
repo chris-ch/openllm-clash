@@ -149,9 +149,12 @@ library
       LLaMa2.Sampling.Sampler
       LLaMa2.Types.LayerData
       LLaMa2.Types.ModelConfig
+      OpenLLM.Arithmetic
       OpenLLM.Engine.Engine
       OpenLLM.Engine.Lane
       OpenLLM.Engine.Rescale
+      OpenLLM.Quantise
+      OpenLLM.ValueSum
       Parser
       Simulation.DRAMBackedAxiSlave
       Simulation.MatVecSim
@@ -204,6 +207,9 @@ test-suite openllm-test
       LLaMa2.Numeric.OperationsSpec
       LLaMa2.Numeric.RmsNormSeqSpec
       OpenLLM.EngineSpec
+      OpenLLM.QuantiseSpec
+      OpenLLM.Reference
+      OpenLLM.ValueSumSpec
       OpenLLM.Vectors
       Simulation.AxiWriteMasterSpec
       Simulation.DRAMBackedAxiSlaveSpec

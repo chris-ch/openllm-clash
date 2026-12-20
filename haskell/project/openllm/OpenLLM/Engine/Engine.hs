@@ -34,7 +34,7 @@ elements = reverse . unpack
 -- | For each position, the two sums are the two query heads in 'KeyQuery' mode. In 'Weights' mode only
 -- the first one counts. Results appear 11 cycles after the last beat of a row.
 engine
-  :: forall positions dom. (HiddenClockResetEnable dom, KnownNat positions)
+  :: forall positions dom. HiddenClockResetEnable dom
   => Signal dom Row
   -> Signal dom (Maybe Beat)
   -> Vec positions (Signal dom (Vec 128 (Signed 8)))
@@ -86,10 +86,10 @@ engine row beats vectors = (dataCount, map position vectors)
   -- Cycle 2: the beat and the vectors meet. In KeyQuery mode the high halves go to the first two trees and
   -- the low halves to the other two.
   operands :: Signal dom (Vec 128 (Signed 5))
-  operands = delay (repeat 0) (select <$> isWeights <*> beat1)
+  operands = delay (repeat 0) (arrange <$> isWeights <*> beat1)
    where
-    select True  beat = map (\w -> extend (unpack w :: Signed 4)) (elements beat)
-    select False beat =
+    arrange True  beat = map (\w -> extend (unpack w :: Signed 4)) (elements beat)
+    arrange False beat =
       let ks = elements beat :: Vec 64 (BitVector 8)
       in map (\k -> extend (unpack (slice d7 d4 k) :: Signed 4)) ks
          ++ map (\k -> unpack (0 ++# slice d3 d0 k)) ks

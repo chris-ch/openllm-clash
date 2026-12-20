@@ -23,7 +23,7 @@ PYTHON  := uv run --project python python
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
-.PHONY: help image build run test test-full synth synth-engine shell \
+.PHONY: help image build run test test-full synth synth-blocks shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -127,10 +127,9 @@ test-full: ## Run the full tests on the 260K model
 synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 	$(CONTAINER) ./synth.sh $(MODEL) $(MODE)
 
-synth-engine: ## Size and speed of the compute engine on the KV260, needs Vivado (MHZ=300)
-	$(CONTAINER) ./synth.sh model-nano engine
-	cd temp && vivado -mode batch -nojournal -log engine-vivado.log -source ../tools/synth.tcl \
-		-tclargs clash-verilog-model-nano/engine/OpenLLM.Engine.Engine.engineTop engine engine-reports $(MHZ) | grep -E '^(RESULT|ERROR)'
+synth-blocks: ## Size and speed of the Qwen3 blocks on the KV260, needs Vivado, about 6 minutes (MHZ=300)
+	$(CONTAINER) ./synth.sh model-nano blocks
+	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash
