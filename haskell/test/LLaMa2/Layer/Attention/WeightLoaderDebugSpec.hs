@@ -2,7 +2,7 @@ module LLaMa2.Layer.Attention.WeightLoaderDebugSpec (spec) where
 
 import Clash.Prelude
 import qualified Clash.Signal as CS
-import LLaMa2.Layer.Attention.WeightLoader (qWeightLoader, WeightLoaderOutput(..))
+import LLaMa2.Layer.Attention.WeightLoader (qWeightLoader)
 import LLaMa2.Types.ModelConfig
 import qualified Simulation.DRAMBackedAxiSlave as DRAMSlave
 import qualified Simulation.Parameters as PARAM

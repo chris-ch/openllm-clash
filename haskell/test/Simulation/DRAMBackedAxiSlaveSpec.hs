@@ -154,7 +154,7 @@ spec = do
 
       -- Should appear only once, around cycle 6
       let validIdxs = [i | (i,v) <- P.zip [0 :: Int ..] sampledRValid, v]
-      validIdxs `shouldSatisfy` (\ix -> not (null ix) && P.head ix >= 5 && P.head ix <= 7)
+      validIdxs `shouldSatisfy` (\case { (first : _) -> first >= 5 && first <= 7; [] -> False })
 
     it "handles a 4-beat burst write correctly and issues a single response" $ do
       let initMem :: Vec 65536 WordData
@@ -326,10 +326,7 @@ spec = do
       let validReads = [d | (True, d) <- sampledR]
 
       -- Should get exactly 2 reads
-      P.length validReads `shouldBe` 2
-
-      let firstRead = P.head validReads
-          secondRead = validReads P.!! 1
+      [firstRead, secondRead] <- pure validReads
 
       -- Both reads should return the same data (no state pollution)
       firstRead `shouldBe` secondRead
@@ -376,10 +373,7 @@ spec = do
       let validReads = [d | (True, d) <- sampledR]
 
       -- Should get exactly 2 reads
-      P.length validReads `shouldBe` 2
-
-      let firstRead = P.head validReads
-          secondRead = validReads P.!! 1
+      [firstRead, secondRead] <- pure validReads
 
       -- Reads should be different
       firstRead `shouldBe` 0x1111111111111111111111111111111111111111111111111111111111111111

@@ -1,4 +1,3 @@
-{-# LANGUAGE CPP #-}
 module Simulation.ParamsPlaceholder (decoderConst, tokenizerFile, weightFile) where
 
 import Prelude

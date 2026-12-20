@@ -1,4 +1,3 @@
-{-# OPTIONS_GHC -Wno-orphans #-}
 module OpenLLM.BoardSpec (spec) where
 
 import Clash.Prelude hiding (generate)
@@ -40,8 +39,8 @@ contentOf :: Integer -> BitVector 128
 contentOf a = P.fromInteger (a * 0x9E3779B97F4A7C15F39CC0605CEDC835 + 77)
 
 -- | Latency, and whether to pause and answer later at random.
-stepPort :: Int -> Bool -> Port -> MasterOut -> Port
-stepPort latency pauses Port{..} m
+nextPort :: Int -> Bool -> Port -> MasterOut -> Port
+nextPort latency pauses Port{..} m
   | isJust r && r /= ar || isJust a && a /= aw || isJust d && d /= w = error "a request changed before it was accepted"
   | arvalid m && crosses (araddr m) (arlen m) || awvalid m && crosses (awaddr m) (awlen m) = error "burst crosses 4 KiB or is not aligned"
   | arvalid m && (arsize m, arburst m) /= (4, 1) || awvalid m && (awsize m, awburst m, awlen m) /= (4, 1, 3) = error "wrong kind of burst"
@@ -52,7 +51,7 @@ stepPort latency pauses Port{..} m
       , shown = shown', places = P.drop written places', parts = P.drop (4 * written) parts'
       , answers = waiting P.++ P.replicate written (latency + extra)
       , stored = stored P.++ [(at' + 16 * i, v, s) | written == 1, at' <- P.take 1 places', (i, (v, s, _)) <- P.zip [0 ..] four]
-      , ready = (go 64, go 4096, go 262144), dice = dice'
+      , ready = (chance 64, chance 4096, chance 262144), dice = dice'
       , refused = (if okR then Nothing else ar, if okA then Nothing else aw, if okW then Nothing else w) }
  where
   (r, a, d) = refused
@@ -62,26 +61,26 @@ stepPort latency pauses Port{..} m
   w = if wvalid m then Just (wdata m, wstrb m, wlast m) else Nothing
   crosses x n = toInteger x `mod` 4096 + 16 * (toInteger n + 1) > 4096 || toInteger x `mod` 16 /= 0
   dice' = (dice * 1103515245 + 12345) `mod` 2147483648
-  go salt = not pauses || (dice' `div` salt) `mod` 4 /= 0
+  chance salt = not pauses || (dice' `div` salt) `mod` 4 /= 0
   extra = if pauses then (dice' `div` 16) `mod` 60 else 0
   (shown', reading') = case [(P.max 0 (n - 1), x, k) | (n, x, k) <- reading] of
-    ((0, x, k) : rest) | go 1024 -> (Just (contentOf x, k == 1), [(0, x + 16, k - 1) | k > 1] P.++ rest)
+    ((0, x, k) : rest) | chance 1024 -> (Just (contentOf x, k == 1), [(0, x + 16, k - 1) | k > 1] P.++ rest)
     rest -> (Nothing, rest)
-  places' = places P.++ [toInteger x | Just x <- [aw], okA]
-  parts' = parts P.++ [x | Just x <- [w], okW]
+  places' = places P.++ [toInteger x | okA, Just x <- [aw]]
+  parts' = parts P.++ [x | okW, Just x <- [w]]
   four = P.take 4 parts'
   written = if not (P.null places') && P.length four == 4 then 1 else 0
   waiting = P.map (P.max 0 . subtract 1) (if P.take 1 answers == [0] then P.drop 1 answers else answers)
 
-shownBy :: Port -> MasterIn
-shownBy Port{..} = MasterIn
+portOutput :: Port -> MasterIn
+portOutput Port{..} = MasterIn
   { arready = a, awready = b, wready = c, rvalid = isJust shown, rdata = maybe 0 P.fst shown, rlast = maybe False P.snd shown
   , rresp = 0, bresp = 0, bvalid = P.take 1 answers == [0] }
  where (a, b, c) = ready
 
 memory4 :: HiddenClockResetEnable dom => Int -> Bool -> Vec 4 (Signal dom MasterOut) -> Vec 4 (Signal dom Port)
 memory4 latency pauses = zipWith port (1 :> 22 :> 333 :> 4444 :> Nil)
- where port seed m = p where p = register (Port [] Nothing [] [] [] [] (False, False, False) (Nothing, Nothing, Nothing) seed) (stepPort latency pauses <$> p <*> m)
+ where port seed m = p where p = register (Port [] Nothing [] [] [] [] (False, False, False) (Nothing, Nothing, Nothing) seed) (nextPort latency pauses <$> p <*> m)
 
 beatAt :: Integer -> Integer -> Beat
 beatAt base a = pack (reverse (map (\i -> contentOf (base * 4096 + a * 64 + 16 * i)) (0 :> 1 :> 2 :> 3 :> Nil)))
@@ -94,8 +93,8 @@ randomBurst = do
   pure (Burst (P.fromIntegral (block * 64 + from)) (P.fromIntegral n))
 
 -- | Beats in the order in which they arrive, and the cycles this took.
-readAll :: Int -> Bool -> Unsigned 28 -> [Burst] -> ([Beat], Int)
-readAll latency pauses base bursts = (catMaybes outs, P.length outs)
+beatsRead :: Int -> Bool -> Unsigned 28 -> [Burst] -> ([Beat], Int)
+beatsRead latency pauses base bursts = (catMaybes outs, P.length outs)
  where
   total = P.sum (P.map (P.fromIntegral . beats) bursts) :: Int
   outs = untilAll total (P.take (200 * total + 5000) (sample (withClockResetEnable @System clockGen resetGen enableGen simulation)))
@@ -103,13 +102,13 @@ readAll latency pauses base bursts = (catMaybes outs, P.length outs)
   untilAll _ [] = error "the data never came"
   untilAll n (x : xs) = x : untilAll (if isJust x then n - 1 else n) xs
   simulation :: HiddenClockResetEnable System => Signal System (Maybe Beat)
-  simulation = (\t b -> if t then b else Nothing) <$> take' <*> incoming mem
+  simulation = (\t b -> if t then b else Nothing) <$> beatTaken <*> incoming mem
    where
     list = register bursts ((\ok l -> if ok then P.drop 1 l else l) <$> burstAccepted mem <*> list)
-    offered = (\l -> case l of { (b : _) -> Just b; _ -> Nothing }) <$> list
+    offered = (\case { (b : _) -> Just b; _ -> Nothing }) <$> list
     noise = register (99 :: Unsigned 31) ((\x -> x * 1103515245 + 12345) <$> noise)
-    take' = (\b x -> isJust b && (not pauses || slice d12 d10 x /= 0)) <$> incoming mem <*> noise
-    (mem, outs', _) = memoryPorts (pure base) (Requests offered take' (pure Nothing)) (map (fmap shownBy) ports)
+    beatTaken = (\b x -> isJust b && (not pauses || slice d12 d10 x /= 0)) <$> incoming mem <*> noise
+    (mem, outs', _) = memoryPorts (pure base) (Requests offered beatTaken (pure Nothing)) (map (fmap portOutput) ports)
     ports = memory4 latency pauses outs'
 
 spec :: Spec
@@ -119,10 +118,10 @@ spec = describe "Board" $ do
       bursts <- generate (vectorOf 400 randomBurst)
       base <- generate arbitraryBoundedIntegral
       let base' = base `div` 2
-      P.fst (readAll 30 True base' bursts) == [beatAt (toInteger base') (toInteger a + i) | Burst a n <- bursts, i <- [0 .. toInteger n - 1]] `shouldBe` True
+      P.fst (beatsRead 30 True base' bursts) == [beatAt (toInteger base') (toInteger a + i) | Burst a n <- bursts, i <- [0 .. toInteger n - 1]] `shouldBe` True
 
     it "read long stretches at nearly one beat per cycle, at a latency of 100 cycles" $ do
-      let (found, cycles) = readAll 100 False 0x800000 [Burst (64 * i) 64 | i <- [0 .. 99]]
+      let (found, cycles) = beatsRead 100 False 0x800000 [Burst (64 * i) 64 | i <- [0 .. 99]]
       P.putStrLn ("      6400 beats in " P.++ show cycles P.++ " cycles")
       P.length found `shouldBe` 6400
       cycles `shouldSatisfy` (< 6650)
@@ -135,10 +134,10 @@ spec = describe "Board" $ do
           simulation = bundle (head ports, bundle ((&&) <$> written mem <*> (P.null <$> list), wrong))
            where
             list = register writes ((\ok l -> if ok then P.drop 1 l else l) <$> writeAccepted mem <*> list)
-            offered = (\l -> case l of { (b : _) -> Just b; _ -> Nothing }) <$> list
+            offered = (\case { (b : _) -> Just b; _ -> Nothing }) <$> list
             -- "written" may never be shown while the memory still has something to do.
             wrong = register 0 ((\w p n -> if w && not (P.null (answers p) && P.null (places p) && P.null (parts p)) then n + 1 else n) <$> written mem <*> head ports <*> wrong)
-            (mem, outs', _) = memoryPorts (pure base) (Requests (pure Nothing) (pure False) offered) (map (fmap shownBy) ports)
+            (mem, outs', _) = memoryPorts (pure base) (Requests (pure Nothing) (pure False) offered) (map (fmap portOutput) ports)
             ports = memory4 30 True outs'
           expected = [ (toInteger base * 4096 + toInteger p * 64 + 16 * i, P.fromInteger (toInteger v `div` 2 P.^ (128 * i)), P.fromInteger (toInteger mask `div` 2 P.^ (16 * i)))
                      | Write p mask v <- writes, i <- [0 .. 3] ]
@@ -148,25 +147,24 @@ spec = describe "Board" $ do
   describe "registers" $ do
     it "start the model once, report its end and return the candidates" $ do
       let list = P.foldr (\i v -> Just (Candidate (P.fromIntegral (1000 + 7 * i)) (P.fromIntegral (500 - 100 * i))) +>> v) (repeat Nothing) [0 .. 18 :: Int]
-          script = [ Put 0x10 151644, Put 0x14 4097, Put 0x18 0x1C01, Put 0x1C 0x812345, Get 0x10, Get 0x14, Get 0x18, Get 0x1C
-                   , Get 0x0C, Put 0x08 1, Get 0x0C, Put 0x08 1, Pause 300, Get 0x0C, Get 0x20, Get 0x24
-                   , Put 0x0C 2, Get 0x0C, Get 0x00, Get 0x04, Get 0x3C ] P.++ P.map Get [0x100, 0x104 .. 0x19C]
-          (values, starts, images) = runBus list script
+          script = [ Writing 0x10 151644, Writing 0x14 4097, Writing 0x18 0x1C01, Writing 0x1C 0x812345, Reading 0x10, Reading 0x14, Reading 0x18, Reading 0x1C
+                   , Reading 0x0C, Writing 0x08 1, Reading 0x0C, Writing 0x08 1, Pause 300, Reading 0x0C, Reading 0x20, Reading 0x24
+                   , Writing 0x0C 2, Reading 0x0C, Reading 0x00, Reading 0x04, Reading 0x3C ] P.++ P.map Reading [0x100, 0x104 .. 0x19C]
+          (values, starts, images) = busResults list script
           candidateWords = P.concat [[0x80000000 + 1000 + 7 * i, P.fromInteger ((500 - 100 * toInteger i) `mod` 2 P.^ (32 :: Int))] | i <- [0 .. 18]] P.++ [0, 0]
       starts `shouldBe` [Start 151644 4097 True 28]
       L.nub images `shouldBe` [0, 0x812345]
       P.take 10 values `shouldBe` [151644, 4097, 0x1C01, 0x812345, 0, 1, 2, P.last (P.take 8 values), 50, 0]
-      (values !! 7) `shouldSatisfy` (\c -> c >= 200 && c <= 203)
+      (values P.!! 7) `shouldSatisfy` (\c -> c >= 200 && c <= 203)
       P.drop 10 values `shouldBe` [0x4F4C4C4D, 1, 0] P.++ candidateWords
- where (!!) = (P.!!)
 
-data Action = Put (BitVector 12) (BitVector 32) | Get (BitVector 12) | Pause Int
+data Action = Writing (BitVector 12) (BitVector 32) | Reading (BitVector 12) | Pause Int
   deriving (Generic, NFDataX, Show)
 
 -- | Runs the script on the bus with a model that is busy for 200 cycles and takes 50 beats. The values read, the
 -- starts and the image addresses seen.
-runBus :: Vec 20 (Maybe Candidate) -> [Action] -> ([BitVector 32], [Start], [Page])
-runBus list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- rows], [i | (_, _, i) <- rows])
+busResults :: Vec 20 (Maybe Candidate) -> [Action] -> ([BitVector 32], [Start], [Page])
+busResults list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- rows], [i | (_, _, i) <- rows])
  where
   rows = sampleN 3000 (withClockResetEnable @System clockGen resetGen enableGen simulation)
   simulation :: HiddenClockResetEnable System => Signal System (Maybe (BitVector 32), Maybe Start, Page)
@@ -175,17 +173,17 @@ runBus list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- rows]
     (out, start, image, _) = registers bus ((/= 0) <$> left) ((> 150) <$> left) (pure (PortErrors False False)) (pure list)
     left = register (0 :: Int) ((\s n -> if isJust s then 200 else P.max 0 (n - 1)) <$> start <*> left)
     -- Address and data are offered until accepted; the address of a write comes one cycle after its data.
-    state = register (script, 0 :: Int, False) (advance <$> out <*> state)
-    advance LiteOut{..} (s, n, asked) = case s of
+    state = register (script, 0 :: Int, False) (nextState <$> out <*> state)
+    nextState LiteOut{..} (s, n, asked) = case s of
       [] -> ([], 0, False)
       Pause k : rest | n == k -> (rest, 0, False)
                      | otherwise -> (s, n + 1, False)
-      Put _ _ : rest | liteBvalid -> (rest, 0, False)
+      Writing _ _ : rest | liteBvalid -> (rest, 0, False)
                      | otherwise -> (s, n + 1, asked || (liteAwready && liteWready))
-      Get _ : rest | liteRvalid && n > 12 -> (rest, 0, False)  -- the answer has to wait for a while
+      Reading _ : rest | liteRvalid && n > 12 -> (rest, 0, False)  -- the answer has to wait for a while
                    | otherwise -> (s, n + 1, asked || liteArready)
     bus = (\o (s, n, asked) -> let idle = LiteIn 0 False 0 15 False True 0 False False in case s of
-      Put a v : _ | not asked && not (liteBvalid o) -> idle { liteAwaddr = a, liteAwvalid = n > 0, liteWdata = v, liteWvalid = True }
-      Get a : _ -> idle { liteAraddr = if asked then 0 else a, liteArvalid = not asked, liteRready = n > 12 }
+      Writing a v : _ | not asked && not (liteBvalid o) -> idle { liteAwaddr = a, liteAwvalid = n > 0, liteWdata = v, liteWvalid = True }
+      Reading a : _ -> idle { liteAraddr = if asked then 0 else a, liteArvalid = not asked, liteRready = n > 12 }
       _ -> idle) <$> out <*> state
     got = (\o b -> if liteRvalid o && liteRready b then Just (liteRdata o) else Nothing) <$> out <*> bus

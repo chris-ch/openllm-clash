@@ -22,19 +22,19 @@ candidates
   => Signal dom Bool                -- ^ empty the list
   -> Signal dom (Maybe Candidate)
   -> Signal dom (Vec 20 (Maybe Candidate))
-candidates clear new = list
+candidates restart new = list
  where
-  list = register (repeat Nothing) (update <$> clear <*> register Nothing new <*> larger <*> list)
-  larger = delay (repeat False) ((\n l -> map (beats n) l) <$> new <*> list)
+  list = register (repeat Nothing) (nextList <$> restart <*> register Nothing new <*> larger <*> list)
+  larger = delay (repeat False) (map . isLarger <$> new <*> list)
 
-  beats (Just n) (Just old) = logit n > logit old
-  beats _ _ = True  -- also when nothing is there yet
+  isLarger (Just n) (Just old) = logit n > logit old
+  isLarger _ _ = True  -- also when nothing is there yet
 
-  update True _ _ _ = repeat Nothing
-  update _ (Just n) ls l = zipWith4 (place n) (False +>> ls) ls (Nothing +>> l) l
-  update _ Nothing _ l = l
+  nextList True _ _ _ = repeat Nothing
+  nextList _ (Just n) ls l = zipWith4 (nextEntry n) (False +>> ls) ls (Nothing +>> l) l
+  nextList _ Nothing _ l = l
   -- Everything after the first smaller one moves down.
-  place n aboveLarger here above old
+  nextEntry n aboveLarger here above old
     | not here    = old
     | aboveLarger = above
     | otherwise   = Just n

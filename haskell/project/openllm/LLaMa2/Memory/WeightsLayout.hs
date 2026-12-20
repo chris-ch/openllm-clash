@@ -456,7 +456,6 @@ axiRowFetcher slaveIn reqPulse addrIn =
 multiWordRowParser :: forall dim numWords.
   ( KnownNat dim
   , KnownNat (numWords T.* 64)
-  , BitPack Exponent
   ) =>
   Vec numWords (BitVector 512) -> RowI8E dim
 multiWordRowParser words' = RowI8E { rowMantissas = mantissas, rowExponent = exponent' }
@@ -533,7 +532,7 @@ multiWordRowPacker row = go 0
       in pack (unsafeFromList (P.take 64 bytes) :: Vec 64 (BitVector 8))
 
 -- Pack FixedPoint vector into 64-byte words (little-endian per element).
-fixedPointVecPacker :: forall n. (KnownNat n, KnownNat (BitSize FixedPoint))
+fixedPointVecPacker :: forall n. KnownNat n
   => Vec n FixedPoint -> [BitVector 512]
 fixedPointVecPacker v = go 0
   where

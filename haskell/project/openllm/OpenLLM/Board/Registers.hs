@@ -39,12 +39,12 @@ registers
 registers bus busy taken errors best = (answer, start, image, finished)
  where
   -- Writing: address and data are taken together.
-  takeWrite = register False ((\b t a -> liteAwvalid b && liteWvalid b && not t && not a) <$> bus <*> takeWrite <*> answering)
-  answering = register False ((\b t a -> t || (a && not (liteBready b))) <$> bus <*> takeWrite <*> answering)
-  written = (\b t -> if t then Just (slice d11 d2 (liteAwaddr b), liteWdata b) else Nothing) <$> bus <*> takeWrite
+  writeEnable = register False ((\b t a -> liteAwvalid b && liteWvalid b && not t && not a) <$> bus <*> writeEnable <*> answering)
+  answering = register False ((\b t a -> t || (a && not (liteBready b))) <$> bus <*> writeEnable <*> answering)
+  written = (\b t -> if t then Just (slice d11 d2 (liteAwaddr b), liteWdata b) else Nothing) <$> bus <*> writeEnable
   field :: NFDataX a => BitVector 10 -> a -> (BitVector 32 -> a) -> Signal dom a
-  field at initial from = r
-   where r = register initial ((\w old -> case w of { Just (a, v) | a == at -> from v; _ -> old }) <$> written <*> r)
+  field picker initial from = r
+   where r = register initial ((\w old -> case w of { Just (a, v) | a == picker -> from v; _ -> old }) <$> written <*> r)
 
   token' = field 4 0 (unpack . truncateB) :: Signal dom (Unsigned 18)
   position' = field 5 0 (unpack . truncateB) :: Signal dom (Unsigned 13)
@@ -99,4 +99,4 @@ registers bus busy taken errors best = (answer, start, image, finished)
 
   answer = (\t a s v -> LiteOut
     { liteAwready = t, liteWready = t, liteBresp = 0, liteBvalid = a
-    , liteArready = s == Taking, liteRdata = v, liteRresp = 0, liteRvalid = s == Showing }) <$> takeWrite <*> answering <*> reading <*> value
+    , liteArready = s == Taking, liteRdata = v, liteRresp = 0, liteRvalid = s == Showing }) <$> writeEnable <*> answering <*> reading <*> value

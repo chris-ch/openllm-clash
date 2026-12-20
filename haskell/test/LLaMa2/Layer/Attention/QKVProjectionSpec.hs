@@ -159,8 +159,6 @@ spec = do
 
           -- Hardcoded params: mantissa=1, exp=0
           testRow = RowI8E {rowMantissas = repeat 1, rowExponent = 0} :: RowI8E ModelDimension
-          testMatrix = repeat testRow
-          paramsWL = createTestParams testMatrix
 
           inputVec = repeat 1.0 :: Vec ModelDimension FixedPoint
           validIn = fromList ([False, True] P.++ P.replicate (maxCycles - 2) False) :: Signal System Bool

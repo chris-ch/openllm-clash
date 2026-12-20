@@ -4,7 +4,7 @@ module OpenLLM.Exponential
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (roundShift)
+import OpenLLM.Arithmetic (roundingShifter)
 import qualified Prelude as P
 
 -- | 2^(-i/256) with 20 fraction bits.
@@ -25,8 +25,8 @@ exponential
   -> Signal dom (Unsigned 18)
 exponential distance = (\v -> truncateB (bitCoerce v :: Unsigned 19)) <$> result
  where
-  hold3 :: (NFDataX a, Num a) => Signal dom a -> Signal dom a
-  hold3 = delay 0 . delay 0 . delay 0
+  pipe3 :: (NFDataX a, Num a) => Signal dom a -> Signal dom a
+  pipe3 = delay 0 . delay 0 . delay 0
 
   product1 :: Signal dom (Unsigned 37)
   product1 = delay 0 . delay 0 $ mul <$> delay 0 distance <*> pure (94548 :: Unsigned 17)
@@ -40,14 +40,14 @@ exponential distance = (\v -> truncateB (bitCoerce v :: Unsigned 19)) <$> result
   difference = delay 0 (rom differences index)
 
   step :: Signal dom (Unsigned 22)
-  step = delay 0 . delay 0 $ mul <$> delay 0 difference <*> hold3 ((\p -> truncateB p :: Unsigned 10) <$> power)
+  step = delay 0 . delay 0 $ mul <$> delay 0 difference <*> pipe3 ((\p -> truncateB p :: Unsigned 10) <$> power)
 
   mantissa :: Signal dom (Signed 24)
   mantissa = delay 0 ((\y s -> fromIntegral (y - truncateB ((s + 512) `shiftR` 10)))
-                      <$> hold3 entry <*> step)
+                      <$> pipe3 entry <*> step)
 
   amount :: Signal dom (Unsigned 6)
-  amount = (hold3 . hold3) ((\p -> 3 + resize (p `shiftR` 18)) <$> power)
+  amount = (pipe3 . pipe3) ((\p -> 3 + resize (p `shiftR` 18)) <$> power)
 
   result :: Signal dom (Signed 19)
-  result = roundShift mantissa amount
+  result = roundingShifter mantissa amount

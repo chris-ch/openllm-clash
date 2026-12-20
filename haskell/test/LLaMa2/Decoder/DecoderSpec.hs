@@ -1,21 +1,21 @@
-{-# LANGUAGE CPP #-}
-{-# OPTIONS_GHC -Wno-unused-imports -Wno-unused-top-binds #-}
 module LLaMa2.Decoder.DecoderSpec (spec) where
 
 import Clash.Prelude
 import qualified Data.List as DL
 import Test.Hspec
 import qualified Prelude as P
-import Control.Exception (try, SomeException)
 import System.IO (hFlush, stdout)
 
 import qualified LLaMa2.Decoder.Decoder as Decoder
 import LLaMa2.Types.LayerData (Token, Temperature, Seed)
-import LLaMa2.Types.ModelConfig (NumLayers, VocabularySize)
 import LLaMa2.Numeric.Types (FixedPoint)
 import qualified Simulation.ParamsPlaceholder as PARAM
 import qualified Simulation.DRAMBackedAxiSlave as DRAMSlave
 import Simulation.Parameters (DecoderParameters)
+#ifdef MODEL_NANO
+import Control.Exception (try, SomeException)
+import LLaMa2.Types.ModelConfig (NumLayers, VocabularySize)
+#endif
 
 type DecoderInputState = (Token, [Token], Bool)
 

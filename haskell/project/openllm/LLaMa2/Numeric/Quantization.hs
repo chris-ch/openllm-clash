@@ -1,4 +1,3 @@
-{-# LANGUAGE TemplateHaskell #-}
 module LLaMa2.Numeric.Quantization
   ( expF
   , dequantRowToF

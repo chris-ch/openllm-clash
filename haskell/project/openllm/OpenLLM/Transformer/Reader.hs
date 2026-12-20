@@ -4,6 +4,7 @@ module OpenLLM.Transformer.Reader
   ) where
 
 import Clash.Prelude
+import Data.Maybe (isNothing)
 import OpenLLM.Transformer.Layout
 
 data ReadJob
@@ -32,22 +33,22 @@ reader
   => Signal dom (Maybe ReadJob)
   -> Signal dom Bool                 -- ^ the memory accepts the burst
   -> Signal dom (Maybe Burst)
-reader job accept = request
+reader job accepted = request
  where
   request = register Nothing ((\free s old -> if free then burst s else old) <$> free' <*> state <*> request)
-  free' = (\a r -> a || r == Nothing) <$> accept <*> request
+  free' = (\a r -> a || isNothing r) <$> accepted <*> request
 
   state = register Resting (step <$> job <*> free' <*> state)
   step (Just j) _ Resting = case j of
     Range a n -> Reading a n
     Cache b p -> Caching False False b 0 p
-  step _ True s = advance s
+  step _ True s = nextState s
   step _ _ s = s
 
   size a n = if n < room then truncateB n else truncateB room :: Unsigned 7
    where room = 64 - zeroExtend (truncateB a :: Unsigned 6) :: Unsigned 22
 
-  advance s = case s of
+  nextState s = case s of
     Reading a n
       | zeroExtend (size a n) == n -> Resting
       | otherwise -> Reading (a + resize (size a n)) (n - resize (size a n))

@@ -340,7 +340,7 @@ spec = do
       it "completes full matrix multiplication cycle" $ do
         let doneIndices = DL.findIndices id validOuts
         P.length doneIndices `shouldBe` 1
-        DL.head doneIndices `shouldBe` 20
+        P.take 1 doneIndices `shouldBe` [20]
 
     describe "matrixMultiplierStateMachine" $ do
         context "correctly handles state transitions and control signals (assuming 3 rows and 4 columns)" $ do
@@ -470,7 +470,7 @@ spec = do
           it "completes full matrix multiplication cycle with backpressure" $ do
             let doneIndices = DL.elemIndices MDone states
             P.length doneIndices `shouldBe` 3 -- Cycles 20, 21, 22
-            DL.head doneIndices `shouldBe` 20
+            P.take 1 doneIndices `shouldBe` [20]
 
   describe "matrixMultiplier" $ do
     context "handles reset overriding enable (size = 64)" $ do

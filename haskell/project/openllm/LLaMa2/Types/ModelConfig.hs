@@ -1,4 +1,3 @@
-{-# LANGUAGE CPP #-}
 module LLaMa2.Types.ModelConfig (
     ModelDimension,
     HiddenDimension,

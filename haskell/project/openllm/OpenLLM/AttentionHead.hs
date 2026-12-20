@@ -7,10 +7,11 @@ module OpenLLM.AttentionHead
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (after)
+import OpenLLM.Arithmetic (flagDelay)
 import OpenLLM.Engine.Engine (Beat, Mode(..), Row(..), engine)
 import OpenLLM.Scores (KeyScale(..), Position, QueryScale, readLatency, scores)
 import qualified OpenLLM.ValueSum as V
+import Data.Maybe (isJust, fromMaybe)
 
 -- | Half a K or V vector. Both halves carry the same scale.
 data HeadBeat = HeadBeat
@@ -35,15 +36,15 @@ attentionHead queries input sums = (ready, keys, output)
  where
   ready = (\p v -> p == Keys || (p == Values && v)) <$> phase <*> summing
   beat = mux ready input (pure Nothing)
-  valid = maybe False (const True) <$> beat
+  valid = isJust <$> beat
 
   nothing = HeadBeat (KeyScale 0 0 False False) 0
-  now = maybe nothing id <$> beat
+  now = fromMaybe nothing <$> beat
 
   -- The first half of a vector has number 0.
   second = register False (xor <$> second <*> valid)
-  ends = (&&) <$> valid <*> second
-  final = (&&) <$> ends <*> (newest . scale <$> now)
+  vectorEnd = (&&) <$> valid <*> second
+  final = (&&) <$> vectorEnd <*> (newest . scale <$> now)
 
   phase :: Signal dom Phase
   phase = register Keys (next <$> phase <*> final <*> complete)
@@ -55,13 +56,13 @@ attentionHead queries input sums = (ready, keys, output)
   keys = (\p b -> if p == Keys then elements <$> b else Nothing) <$> phase <*> beat
 
   -- The scale of a K vector waits for its sums.
-  scored = after d11 ((\p e -> p == Keys && e) <$> phase <*> ends)
-  scaleThen = foldl (\s _ -> delay (scale nothing) s) (scale <$> now) (replicate d11 ())
-  position = (\go s v -> if go then Just (s, maybe 0 id <$> v) else Nothing) <$> scored <*> scaleThen <*> bundle sums
+  scored = flagDelay d11 ((\p e -> p == Keys && e) <$> phase <*> vectorEnd)
+  delayedScale = foldl (\s _ -> delay (scale nothing) s) (scale <$> now) (replicate d11 ())
+  position = (\enable s v -> if enable then Just (s, fromMaybe 0 <$> v) else Nothing) <$> scored <*> delayedScale <*> bundle sums
 
   place :: Signal dom Position
   place = register 0 ((\p e old -> if p /= Values then 0 else if e then satSucc SatWrap old else old)
-                      <$> phase <*> ends <*> place)
+                      <$> phase <*> vectorEnd <*> place)
   request = (\p v half i -> if p == Values && v && not half then Just i else Nothing)
             <$> phase <*> valid <*> second <*> place
 
@@ -69,11 +70,11 @@ attentionHead queries input sums = (ready, keys, output)
 
   -- V waits for its exponentials. The sum of the previous list, which may still be read out, has always
   -- received its last beat before this unit is ready for V again.
-  arrives = after readLatency ((\p v -> p == Values && v) <$> phase <*> valid)
-  waited = foldl (\s _ -> delay nothing s) now (replicate readLatency ())
-  (summing, output) = V.valueSum (weigh <$> arrives <*> exponentials <*> waited)
-  weigh False _ _ = Nothing
-  weigh True e (HeadBeat KeyScale{mantissa = m, power = n, oldest = o, newest = l} v) = Just (V.ValueBeat e m n o l v)
+  arrival = flagDelay readLatency ((\p v -> p == Values && v) <$> phase <*> valid)
+  delayedBeat = foldl (\s _ -> delay nothing s) now (replicate readLatency ())
+  (summing, output) = V.valueSum (weightedBeat <$> arrival <*> exponentials <*> delayedBeat)
+  weightedBeat False _ _ = Nothing
+  weightedBeat True e (HeadBeat KeyScale{mantissa = m, power = n, oldest = o, newest = l} v) = Just (V.ValueBeat e m n o l v)
 
 -- | With an engine and a query memory of its own, for tests.
 attentionWithEngine
@@ -83,12 +84,12 @@ attentionWithEngine
      -- ^ elements 0 to 63 or 64 to 127 of the query: first those of head 0, then those of head 1
   -> Signal dom (Maybe HeadBeat)
   -> (Signal dom Bool, Signal dom (Maybe (Index 128, Vec 2 (Signed 32))))
-attentionWithEngine scales write input = (ready, output)
+attentionWithEngine scales queryWrite input = (ready, output)
  where
   (ready, keys, output) = attentionHead scales input (a :> b :> Nil)
   (address, results) = engine (pure (Row KeyQuery 0 2)) keys (query :> Nil)
   (a, b) = head results
-  query = delay (repeat 0) (asyncRam d2 ((\n -> if n == 0 then 0 else 1 :: Index 2) <$> address) write)
+  query = delay (repeat 0) (asyncRam d2 ((\n -> if n == 0 then 0 else 1 :: Index 2) <$> address) queryWrite)
 
 -- | For measuring area and speed.
 {-# ANN attentionHeadTop
@@ -107,5 +108,5 @@ attentionHeadTop
   -> Signal System (Maybe (Index 2, Vec 128 (Signed 8)))
   -> Signal System (Maybe HeadBeat)
   -> (Signal System Bool, Signal System (Maybe (Index 128, Vec 2 (Signed 32))))
-attentionHeadTop = exposeClockResetEnable $ \scales write input ->
-  attentionWithEngine (register (repeat (0, 0)) scales) (register Nothing write) (register Nothing input)
+attentionHeadTop = exposeClockResetEnable $ \scales queryWrite input ->
+  attentionWithEngine (register (repeat (0, 0)) scales) (register Nothing queryWrite) (register Nothing input)

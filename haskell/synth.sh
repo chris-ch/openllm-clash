@@ -65,35 +65,8 @@ echo "    .hi dir    : $HI_DIR"
 
 mkdir -p "$OUT"
 
-# Default extensions from openllm.cabal — Clash doesn't read the cabal file
-EXTENSIONS=(
-  -XAllowAmbiguousTypes
-  -XBangPatterns
-  -XDataKinds
-  -XDeriveAnyClass
-  -XDeriveGeneric
-  -XDerivingVia
-  -XFlexibleContexts
-  -XFlexibleInstances
-  -XGeneralizedNewtypeDeriving
-  -XImplicitParams
-  -XInstanceSigs
-  -XKindSignatures
-  -XLambdaCase
-  -XMonoLocalBinds
-  -XNamedFieldPuns
-  -XNoImplicitPrelude
-  -XNumericUnderscores
-  -XOverloadedStrings
-  -XRecordWildCards
-  -XScopedTypeVariables
-  -XTemplateHaskell
-  -XTupleSections
-  -XTypeApplications
-  -XTypeFamilies
-  -XTypeOperators
-  -XUndecidableInstances
-)
+# Clash doesn't read the cabal file, so pass on its default extensions.
+mapfile -t EXTENSIONS < <(awk '/default-extensions:/ {on = 1; next} /^ *[a-z-]+:/ {on = 0} on && NF {print "-X" $1}' openllm.cabal)
 
 clash_run() {
   local label=$1
@@ -122,7 +95,7 @@ block() {
 case $MODE in
   blocks)
     block engine           Engine/Engine.hs             engineTop
-    block quantiser        Quantise.hs                  quantiserTop
+    block quantiser        Quantiser.hs                 quantiserTop
     block value_sum        ValueSum.hs                  valueSumTop
     block attention_head   AttentionHead.hs             attentionHeadTop
     block vector_unit      VectorUnit.hs                vectorUnitTop

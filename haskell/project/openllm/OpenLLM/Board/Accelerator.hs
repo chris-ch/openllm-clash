@@ -60,5 +60,6 @@ acceleratorTop
      , Signal System MasterOut, Signal System MasterOut, Signal System MasterOut, Signal System MasterOut
      , Signal System Bool )
 acceleratorTop clk rst bus a b c d = withClockResetEnable clk rst enableGen $
-  let (answer, w :> x :> y :> z :> Nil, interrupt) = accelerator qwen3 bus (a :> b :> c :> d :> Nil)
-  in (answer, w, x, y, z, interrupt)
+  let (answer, masters, interrupt) = accelerator qwen3 bus (a :> b :> c :> d :> Nil)
+      port = (masters !!) :: Index 4 -> Signal System MasterOut
+  in (answer, port 0, port 1, port 2, port 3, interrupt)

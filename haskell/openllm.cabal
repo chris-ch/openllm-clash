@@ -39,6 +39,7 @@ common project-defaults
   default-extensions:
     AllowAmbiguousTypes
     BangPatterns
+    CPP
     DataKinds
     DeriveAnyClass
     DeriveGeneric
@@ -54,6 +55,7 @@ common project-defaults
     MonoLocalBinds
     NamedFieldPuns
     NoImplicitPrelude
+    NoStarIsType
     NumericUnderscores
     OverloadedStrings
     RecordWildCards
@@ -158,9 +160,9 @@ library
       OpenLLM.Candidates
       OpenLLM.Engine.Engine
       OpenLLM.Engine.Lane
-      OpenLLM.Engine.Rescale
+      OpenLLM.Engine.Rescaler
       OpenLLM.Exponential
-      OpenLLM.Quantise
+      OpenLLM.Quantiser
       OpenLLM.Scores
       OpenLLM.Transformer.Layout
       OpenLLM.Transformer.Program
@@ -224,7 +226,7 @@ test-suite openllm-test
       OpenLLM.CandidatesSpec
       OpenLLM.EngineSpec
       OpenLLM.ExponentialSpec
-      OpenLLM.QuantiseSpec
+      OpenLLM.QuantiserSpec
       OpenLLM.Reference
       OpenLLM.ReferenceModel
       OpenLLM.TransformerSpec

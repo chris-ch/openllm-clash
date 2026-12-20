@@ -1,4 +1,3 @@
-{-# LANGUAGE NoStarIsType #-}
 -- | The complete model for one token: runs the program of "OpenLLM.Transformer.Program" on one shared engine, one
 -- attention unit, one vector unit and one INT8 converter.
 --
@@ -16,17 +15,17 @@ module OpenLLM.Transformer.Transformer
   ) where
 
 import Clash.Prelude
-import Data.Maybe (isJust)
-import OpenLLM.Arithmetic (after, later, roundShift, saturate)
+import Data.Maybe (isJust, fromMaybe)
+import OpenLLM.Arithmetic (flagDelay, delayLine, roundingShifter, saturated)
 import OpenLLM.AttentionHead (HeadBeat(..), attentionHead)
 import OpenLLM.Candidates
 import OpenLLM.Engine.Engine (Beat, Mode(KeyQuery), Row(Row), engine)
 import qualified OpenLLM.Engine.Engine as Engine
-import OpenLLM.Engine.Rescale (rescale)
+import OpenLLM.Engine.Rescaler (rescaler)
 import OpenLLM.Transformer.Layout
 import OpenLLM.Transformer.Program
 import OpenLLM.Transformer.Reader
-import OpenLLM.Quantise (Scale(..), quantiser)
+import OpenLLM.Quantiser (Scale(..), quantiser)
 import OpenLLM.Scores (KeyScale(KeyScale))
 import qualified OpenLLM.VectorUnit as V
 
@@ -59,9 +58,9 @@ data Memory dom = Memory
   }
 
 data Requests dom = Requests
-  { burst :: Signal dom (Maybe Burst)         -- ^ stays until it is accepted
-  , taken :: Signal dom Bool                  -- ^ the incoming beat is used in this cycle
-  , write :: Signal dom (Maybe Write)         -- ^ stays until it is accepted
+  { burst        :: Signal dom (Maybe Burst)  -- ^ stays until it is accepted
+  , taken        :: Signal dom Bool           -- ^ the incoming beat is used in this cycle
+  , writeRequest :: Signal dom (Maybe Write)  -- ^ stays until it is accepted
   }
 
 data Stage = Idle | Preparing (Index 5) | Running
@@ -75,10 +74,10 @@ transformer
   -> ( Signal dom Bool                             -- ^ busy
      , Signal dom (Vec 20 (Maybe Candidate))       -- ^ for the next token, once no longer busy
      , Requests dom )
-transformer shape start memory = (busy, best, Requests{burst = bursts, taken = taken', write = writes})
+transformer shape start memory = (busy, best, Requests{burst = bursts, taken = taken', writeRequest = writes})
  where
-  hold :: NFDataX a => a -> Signal dom a -> Signal dom a
-  hold = delay
+  pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
+  pipe = delay
 
   number :: Num a => Int -> a
   number = fromIntegral
@@ -92,8 +91,8 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   nextStage (Preparing i) _ ins r _
     | i /= maxBound = Preparing (i + 1)
     | otherwise = case ins of
-        Finish           -> Idle
-        StopUnlessWanted -> if wanted r then Preparing 0 else Idle
+        ProgramEnd      -> Idle
+        OptionalEnd     -> if wanted r then Preparing 0 else Idle
         EachQueryHead _ -> Preparing 0
         EachKVHead _    -> Preparing 0
         EachLayer _     -> Preparing 0
@@ -103,56 +102,56 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   busy = (/= Idle) <$> stage
   running = (== Running) <$> stage
   decided = (== Preparing maxBound) <$> stage
-  begin = register False ((\d i -> d && (case i of { Finish -> False; EachQueryHead _ -> False; EachKVHead _ -> False; EachLayer _ -> False; StopUnlessWanted -> False; _ -> True }))
+  instructionStart = register False ((\d i -> d && (case i of { ProgramEnd -> False; EachQueryHead _ -> False; EachKVHead _ -> False; EachLayer _ -> False; OptionalEnd -> False; _ -> True }))
                           <$> decided <*> instruction)
 
-  request = hold (Start 0 0 False 1) ((\st s old -> case (st, s) of { (Idle, Just new) -> new; _ -> old }) <$> stage <*> start <*> request)
+  request = pipe (Start 0 0 False 1) ((\st s old -> case (st, s) of { (Idle, Just new) -> new; _ -> old }) <$> stage <*> start <*> request)
 
   -- Instruction, head, layer.
   counters :: Signal dom (Unsigned 6, Unsigned 4, Unsigned 5)
-  counters = register (0, 0, 0) (count <$> stage <*> decided <*> ((&&) <$> running <*> done) <*> instruction <*> (layers <$> request) <*> counters)
-  count Idle _ _ _ _ _ = (0, 0, 0)
-  count _ ok d ins n' (pc, h, l) = case ins of
-    EachQueryHead back | ok -> again back (2 * kvHeads shape)
-    EachKVHead back    | ok -> again back (kvHeads shape)
-    EachLayer back | ok -> if l == n' - 1 then (pc + 1, 0, l) else (back, 0, l + 1)
-    StopUnlessWanted | ok -> (pc + 1, h, l)
-    _ | d         -> (pc + 1, h, l)
+  counters = register (0, 0, 0) (nextCounters <$> stage <*> decided <*> ((&&) <$> running <*> done) <*> instruction <*> (layers <$> request) <*> counters)
+  nextCounters Idle _ _ _ _ _ = (0, 0, 0)
+  nextCounters _ ok d ins n' (pc, h, l) = case ins of
+    EachQueryHead back | ok -> loopCounters back (2 * kvHeads shape)
+    EachKVHead back    | ok -> loopCounters back (kvHeads shape)
+    EachLayer back | ok     -> if l == n' - 1 then (pc + 1, 0, l) else (back, 0, l + 1)
+    OptionalEnd | ok        -> (pc + 1, h, l)
+    _ | d                   -> (pc + 1, h, l)
       | otherwise -> (pc, h, l)
    where
-    again back n = if h == number (n - 1) then (pc + 1, 0, l) else (back, h + 1, l)
+    loopCounters back n = if h == number (n - 1) then (pc + 1, 0, l) else (back, h + 1, l)
   headNumber = (\(_, h, _) -> h) <$> counters
   layerNumber = (\(_, _, l) -> l) <$> counters
 
   instruction :: Signal dom Instruction
-  instruction = hold Finish (asyncRom program . (\(pc, _, _) -> pc) <$> counters)
+  instruction = pipe ProgramEnd (asyncRom program . (\(pc, _, _) -> pc) <$> counters)
 
-  is f = hold False (f <$> instruction) :: Signal dom Bool
-  multiplying = is (\case { Multiply _ -> True; _ -> False })
-  attending = is (== Attend)
-  loading = is (\case { Load _ -> True; _ -> False })
+  instructionFlag f = pipe False (f <$> instruction) :: Signal dom Bool
+  multiplying = instructionFlag (\case { MatrixProduct _ -> True; _ -> False })
+  attending = instructionFlag (== HeadAttention)
+  loading = instructionFlag (\case { Load _ -> True; _ -> False })
 
   -- What the elements go through. Also set for the matrices whose results go straight to the vector unit.
   route :: Signal dom (Step, Source, Target, Span)
-  route = hold (Passing, FromHidden, Nowhere, WholeModel) (pick <$> instruction)
+  route = pipe (Transfer, FromHidden, Nowhere, WholeModel) (routeOf <$> instruction)
    where
-    pick (Elementwise s a b c) = (s, a, b, c)
-    pick (Multiply Up)         = (Passing, FromWide, ToActivations, WholeModel)
-    pick (Multiply Output)     = (Passing, FromHidden, ToHidden, WholeModel)
-    pick (Multiply Down)       = (Passing, FromHidden, ToHidden, WholeModel)
-    pick _                     = (Passing, FromHidden, Nowhere, WholeModel)
+    routeOf (Elementwise s a b c)  = (s, a, b, c)
+    routeOf (MatrixProduct Up)     = (Transfer, FromWide, ToActivations, WholeModel)
+    routeOf (MatrixProduct Output) = (Transfer, FromHidden, ToHidden, WholeModel)
+    routeOf (MatrixProduct Down)   = (Transfer, FromHidden, ToHidden, WholeModel)
+    routeOf _                      = (Transfer, FromHidden, Nowhere, WholeModel)
   stepOf = (\(s, _, _, _) -> s) <$> route
   source = (\(_, s, _, _) -> s) <$> route
   target = (\(_, _, t, _) -> t) <$> route
   oneHead = (\(_, _, _, s) -> s == OneHead) <$> route
   -- Q, K, V and gate.
-  collecting = is (\case { Multiply Query -> True; Multiply Key -> True; Multiply Value -> True; Multiply Gate -> True; _ -> False })
-  gating = is (== Multiply Up)
+  collecting = instructionFlag (\case { MatrixProduct Query -> True; MatrixProduct Key -> True; MatrixProduct Value -> True; MatrixProduct Gate -> True; _ -> False })
+  gating = instructionFlag (== MatrixProduct Up)
 
   -- First group of the current head in the wide memory.
-  base = hold 0 ((\one h -> if one then unpack (0 ++# pack h ++# (0 :: BitVector 5)) else 0) <$> oneHead <*> headNumber) :: Signal dom WidePlace
+  base = pipe 0 ((\one h -> if one then unpack (0 ++# pack h ++# (0 :: BitVector 5)) else 0) <$> oneHead <*> headNumber) :: Signal dom WidePlace
 
-  finished = hold False  -- one cycle for the last write to reach its memory
+  finished = pipe False  -- one cycle for the last write to reach its memory
   done = finished (foldr1 (\a b -> (||) <$> a <*> b)
     (loaded :> measured :> vectorWritten :> stored :> collectedAll :> flushed :> attended :> embedded :> scored :> Nil))
 
@@ -160,48 +159,51 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   -- Reading from DRAM
 
   layerAt :: Signal dom Address
-  layerAt = later d3 0 ((\l -> number layersAt + resize (mul l (number (layerStride shape) :: Unsigned 20))) <$> layerNumber)
+  layerAt = delayLine d3 0 ((\l -> number layersAt + resize (mul l (number (layerStride shape) :: Unsigned 20))) <$> layerNumber)
 
   -- KV head, counted over all layers.
   block :: Signal dom (Unsigned 8)
-  block = hold 0 ((\l g -> truncateB (mul l (number (kvHeads shape) :: Unsigned 4)) + resize g) <$> layerNumber <*> headNumber)
+  block = pipe 0 ((\l g -> truncateB (mul l (number (kvHeads shape) :: Unsigned 4)) + resize g) <$> layerNumber <*> headNumber)
 
   range :: Signal dom (Address, Unsigned 22)
-  range = later d2 (0, 1) (region <$> instruction)
+  range = delayLine d2 (0, 1) (region <$> instruction)
   region ins = case ins of
-    Load LoadAttentionNorm -> at AttentionNorm (normBeats shape)
-    Load LoadFeedNorm      -> at FeedNorm (normBeats shape)
-    Load LoadHeadNorms     -> at HeadNorms 17
-    Load LoadRotary        -> (0, 4)
-    Load LoadHeader        -> (number headerAt, 1)
-    Load LoadFinalNorm     -> (number finalNormAt, number (normBeats shape))
-    Embed                  -> (0, number (rowBeats Embedding))
-    Multiply Embedding     -> (number embeddingAt, number (matrixBeats shape Embedding))
-    Multiply m             -> matrix m
-    _                      -> (0, 1)
-  at part n = (number (offset shape part), number n)
+    Load AttentionNormConstants -> picker AttentionNorm (normBeats shape)
+    Load FeedNormConstants      -> picker FeedNorm (normBeats shape)
+    Load HeadNormConstants      -> picker HeadNorms 17
+    Load RotaryConstants        -> (0, 4)
+    Load HeaderConstants        -> (number headerAt, 1)
+    Load FinalNormConstants     -> (number finalNormAt, number (normBeats shape))
+    EmbeddingLookup             -> (0, number (rowBeats Embedding))
+    MatrixProduct Embedding     -> (number embeddingAt, number (matrixBeats shape Embedding))
+    MatrixProduct m             -> matrix m
+    _                           -> (0, 1)
+
+  picker :: Part -> Int -> (Address, Unsigned 22)
+  picker part n = (number (offset shape part), number n)
+
   -- Spelled out, so that all numbers are constants in the hardware.
   matrix m = case m of
     Query -> whole Query; Key -> whole Key; Value -> whole Value; Output -> whole Output
     Gate -> whole Gate; Down -> whole Down; Up -> whole Up; Embedding -> whole Embedding
-  whole m = at (Weights m) (matrixBeats shape m)
+  whole m = picker (Weights m) (matrixBeats shape m)
 
   rowBeats m = scaleBeats shape m + dataBeats shape m
-  embeddingRow = later d3 0 ((\r -> number embeddingAt + resize (mul (input r) (number (rowBeats Embedding) :: Unsigned 5))) <$> request) :: Signal dom Address
+  embeddingRow = delayLine d3 0 ((\r -> number embeddingAt + resize (mul (input r) (number (rowBeats Embedding) :: Unsigned 5))) <$> request) :: Signal dom Address
 
-  start' = hold 0 ((\ins l (o, _) r e -> case ins of
-    Load LoadRotary -> number rotaryAt + resize (position r) `shiftL` 2
-    Load LoadHeader -> o
-    Load LoadFinalNorm -> o
-    Multiply Embedding -> o
-    Embed -> e
+  start' = pipe 0 ((\ins l (o, _) r e -> case ins of
+    Load RotaryConstants -> number rotaryAt + resize (position r) `shiftL` 2
+    Load HeaderConstants -> o
+    Load FinalNormConstants -> o
+    MatrixProduct Embedding -> o
+    EmbeddingLookup -> e
     _ -> l + o) <$> instruction <*> layerAt <*> range <*> request <*> embeddingRow) :: Signal dom Address
-  job = (\go ins a (_, n) b r -> if not go then Nothing else case ins of
-    Attend     -> Just (Cache b (position r))
-    Load _     -> Just (Range a n)
-    Embed      -> Just (Range a n)
-    Multiply _ -> Just (Range a n)
-    _          -> Nothing) <$> begin <*> instruction <*> start' <*> range <*> block <*> request
+  job = (\enable ins a (_, n) b r -> if not enable then Nothing else case ins of
+    HeadAttention   -> Just (Cache b (position r))
+    Load _          -> Just (Range a n)
+    EmbeddingLookup -> Just (Range a n)
+    MatrixProduct _ -> Just (Range a n)
+    _               -> Nothing) <$> instructionStart <*> instruction <*> start' <*> range <*> block <*> request
   bursts = reader job (burstAccepted memory)
 
   arriving = mux running (incoming memory) (pure Nothing)
@@ -211,8 +213,8 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   -- ---------------------------------------------------------------------------------------------------------
   -- Constants: weights of the norms, cos and sin, exponents of the matrices
 
-  isRotary = is (== Load LoadRotary)
-  isHeads = is (== Load LoadHeadNorms)
+  isRotary = instructionFlag (== Load RotaryConstants)
+  isHeads = instructionFlag (== Load HeadNormConstants)
 
   -- A beat is 4 groups of 32-bit values, or 8 groups of 16-bit values.
   loadCount :: Signal dom (Unsigned 8, Unsigned 3)
@@ -222,12 +224,12 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   nextLoad _ _ _ _ now = now
   loadReady = (\rotary (_, i) -> i == (if rotary then 7 else 3)) <$> isRotary <*> loadCount
 
-  isHeader = is (== Load LoadHeader)
+  isHeader = instructionFlag (== Load HeaderConstants)
   isExponents = (\h e (n, _) -> e || (h && n == 16)) <$> isHeads <*> isHeader <*> loadCount
   loaded = (\t l (_, n) (i, _) -> t && l && i == resize (n - 1)) <$> taken' <*> loading <*> range <*> loadCount
 
-  constantWrite = hold Nothing (store <$> arriving <*> loading <*> isExponents <*> isRotary <*> isHeads <*> loadCount)
-  store (Just b) True False rotary heads (n, i)
+  constantWrite = pipe Nothing (constantEntry <$> arriving <*> loading <*> isExponents <*> isRotary <*> isHeads <*> loadCount)
+  constantEntry (Just b) True False rotary heads (n, i)
     | rotary    = Just (rotaryPlace + (resize n `shiftL` 3) + resize i, map (resize . halfword) (unpackLow (halves !! i) :: Vec 4 (BitVector 16)))
     | otherwise = Just ((if heads then headNormsPlace else 0) + (resize n `shiftL` 2) + resize i
                        , map unpack (unpackLow (quarters !! (truncateB i :: Unsigned 2)) :: Vec 4 (BitVector 32)))
@@ -235,38 +237,38 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
     halves = unpackLow b :: Vec 8 (BitVector 64)
     quarters = unpackLow b :: Vec 4 (BitVector 128)
     halfword v = unpack v :: Signed 16
-  store _ _ _ _ _ _ = Nothing
+  constantEntry _ _ _ _ _ _ = Nothing
 
   exponents :: Signal dom (Vec 8 (Signed 8))
-  exponents = hold (repeat 0) ((\e h t b old -> case b of
+  exponents = pipe (repeat 0) ((\e h t b old -> case b of
       Just v | e && t -> let new = map unpack (takeI (unpackLow v :: Vec 64 (BitVector 8)))
                          in if h then replace Embedding (head new) old else replace Embedding (old !! Embedding) new
       _ -> old) <$> isExponents <*> isHeader <*> taken' <*> arriving <*> exponents)
 
   constant = memoryOf d1024 constantPlace constantWrite
-  constantPlace = (\s b i -> case s of { Normalising w -> w + i; Rotating -> rotaryPlace + i; _ -> b }) <$> stepOf <*> pure 0 <*> (truncateB <$> issuePlace)
+  constantPlace = (\s b i -> case s of { Normalisation w -> w + i; Rotation -> rotaryPlace + i; _ -> b }) <$> stepOf <*> pure 0 <*> (truncateB <$> issuePlace)
 
   -- ---------------------------------------------------------------------------------------------------------
   -- Embedding: one beat of group scales, then 32 groups of 4 weights per beat
 
-  embedding = is (== Embed)
+  embedding = instructionFlag (== EmbeddingLookup)
   embeddingPlace :: Signal dom (Bool, WidePlace)
-  embeddingPlace = register (False, 0) ((\run e b (ready', n) -> if not run then (False, 0) else if not (e && isJust b) then (ready', n) else if ready' then (True, n + 1) else (True, 0))
+  embeddingPlace = register (False, 0) ((\active e b (ready', n) -> if not active then (False, 0) else if not (e && isJust b) then (ready', n) else if ready' then (True, n + 1) else (True, 0))
                                         <$> running <*> embedding <*> arriving <*> embeddingPlace)
   embeddingReady = (\(ok, n) -> not ok || (truncateB n :: Unsigned 5) == maxBound) <$> embeddingPlace
-  embeddingGroup = (\run e b (ok, n) -> if run && e && ok && isJust b then Just (truncateB n) else Nothing)
+  embeddingGroup = (\active e b (ok, n) -> if active && e && ok && isJust b then Just (truncateB n) else Nothing)
                    <$> running <*> embedding <*> arriving <*> embeddingPlace :: Signal dom (Maybe HiddenPlace)
   -- A scale serves 8 groups of 4.
   embeddingScales :: Signal dom Beat
-  embeddingScales = hold 0 ((\b g (ok, n) old -> case b of
+  embeddingScales = pipe 0 ((\b g (ok, n) old -> case b of
       Just v | not ok -> v
       _ | isJust g && (truncateB n :: Unsigned 3) == maxBound -> old `shiftR` 8
         | otherwise -> old) <$> arriving <*> embeddingGroup <*> embeddingPlace <*> embeddingScales)
-  fourWeights = hold (repeat 0) ((\b (_, n) -> map unpack (unpackLow ((unpackLow (maybe 0 id b) :: Vec 32 (BitVector 16)) !! (truncateB n :: Unsigned 5))))
+  fourWeights = pipe (repeat 0) ((\b (_, n) -> map unpack (unpackLow ((unpackLow (fromMaybe 0 b) :: Vec 32 (BitVector 16)) !! (truncateB n :: Unsigned 5))))
                                  <$> arriving <*> embeddingPlace) :: Signal dom (Vec 4 (Signed 4))
-  fourScale = hold 0 ((\s -> bitCoerce (0 :: Bit, slice d7 d0 s)) <$> embeddingScales) :: Signal dom (Signed 9)
-  embeddingShift = hold 0 ((\es -> fromIntegral (negate (es !! Embedding))) <$> exponents) :: Signal dom (Unsigned 6)
-  embeddingValues = bundle (map (\w -> roundShift ((\p -> resize p `shiftL` 16) <$> hold 0 (mul <$> w <*> fourScale :: Signal dom (Signed 13)) :: Signal dom (Signed 31)) embeddingShift)
+  fourScale = pipe 0 ((\s -> bitCoerce (0 :: Bit, slice d7 d0 s)) <$> embeddingScales) :: Signal dom (Signed 9)
+  embeddingShift = pipe 0 ((\es -> fromIntegral (negate (es !! Embedding))) <$> exponents) :: Signal dom (Unsigned 6)
+  embeddingValues = bundle (map (\w -> roundingShifter ((\p -> resize p `shiftL` 16) <$> pipe 0 (mul <$> w <*> fourScale :: Signal dom (Signed 13)) :: Signal dom (Signed 31)) embeddingShift)
                                 (unbundle fourWeights)) :: Signal dom Values
   embeddingWrite = (\g v -> (, v) <$> g) <$> foldl (\s _ -> register Nothing s) embeddingGroup (replicate d5 ()) <*> embeddingValues
   embedded = (\w -> fmap fst w == Just (number (modelSize shape `div` 4 - 1))) <$> embeddingWrite
@@ -276,19 +278,21 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
 
   -- Words 0 to 47 hold the activations. Words 48 to 63 hold Q: two words for each pair of query heads, with 64
   -- elements of each head in a word. The lower and the upper half of a word are separate memories.
-  vectorWrite = hold Nothing (toBank <$> target <*> headNumber <*> packed)
-  toBank t h (Just (n, v)) = case t of
+  vectorWrite = pipe Nothing (bankWrite <$> target <*> headNumber <*> packed)
+  bankWrite t h (Just (n, v)) = case t of
     ToActivations -> Just (testBit n 0, truncateB (n `shiftR` 1), v)
     ToQuery       -> Just (testBit h 0, 48 + (resize (h `shiftR` 1) `shiftL` 1) + truncateB n, v)
     _             -> Nothing
-  toBank _ _ Nothing = Nothing
+  bankWrite _ _ Nothing = Nothing
   bank upper = blockRamU NoClearOnReset d64 (const (errorX "vector not written")) vectorPlace
-    ((\w -> case w of { Just (u, n, v) | u == upper -> Just (n, v); _ -> Nothing }) <$> vectorWrite) :: Signal dom Beat
+    (( \case
+      Just (u, n, v) | u == upper -> Just (n, v)
+      _ -> Nothing) <$> vectorWrite) :: Signal dom Beat
   vectorPlace = (\a g n -> if a then 48 + (resize g `shiftL` 1) + n else n) <$> attending <*> headNumber <*> engineCount :: Signal dom (Unsigned 6)
   vector = (\a b -> map unpack (unpackLow a) ++ map unpack (unpackLow b)) <$> bank False <*> bank True :: Signal dom (Vec 128 (Signed 8))
 
-  shapeOfRow = hold (Row KeyQuery 0 2) (rowOf <$> instruction)
-  rowOf (Multiply m) = Row Engine.Weights (number (scaleBeats shape wide)) (number (dataBeats shape wide))
+  shapeOfRow = pipe (Row KeyQuery 0 2) (rowOf <$> instruction)
+  rowOf (MatrixProduct m) = Row Engine.Weights (number (scaleBeats shape wide)) (number (dataBeats shape wide))
    where wide = if m == Down then Down else Query
   rowOf _ = Row KeyQuery 0 2
 
@@ -308,7 +312,7 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
     | otherwise                      = (s + 1, p + 1)
   isScales = (== 0) . fst <$> slots
   headScales :: Signal dom Beat
-  headScales = hold 0 ((\a t s (n, _) b old -> case b of
+  headScales = pipe 0 ((\a t s (n, _) b old -> case b of
       Just v | a && t && s -> v
       _ | a && t && not (testBit n 0) -> old `shiftR` 16
         | otherwise -> old) <$> attending <*> taken' <*> isScales <*> slots <*> arriving <*> headScales)
@@ -320,34 +324,40 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   (attentionReady, keys, attention) = attentionHead queryPair headBeats (sumA :> sumB :> Nil)
 
   queryScales :: Signal dom (Vec 16 (Unsigned 16, Signed 6))
-  queryScales = hold (repeat (0, 0)) ((\s t h old -> case s of { Just (Scale m e) | t == ToQuery -> replace h (m, e) old; _ -> old })
+  queryScales = pipe (repeat (0, 0)) ((\s t h old -> case s of { Just (Scale m e) | t == ToQuery -> replace h (m, e) old; _ -> old })
                                       <$> converted <*> target <*> headNumber <*> queryScales)
-  queryPair = hold (repeat (0, 0)) ((\q g -> (unconcat d2 q :: Vec 8 (Vec 2 (Unsigned 16, Signed 6))) !! g) <$> queryScales <*> headNumber)
+  queryPair = pipe (repeat (0, 0)) ((\q g -> (unconcat d2 q :: Vec 8 (Vec 2 (Unsigned 16, Signed 6))) !! g) <$> queryScales <*> headNumber)
 
   -- Four results of both heads, then one write for each head.
   attentionGroups :: Signal dom (Vec 4 (Vec 2 (Signed 32)))
-  attentionGroups = hold (repeat (repeat 0)) ((\r old -> maybe old (\(_, v) -> old <<+ v) r) <$> attention <*> attentionGroups)
-  full = hold Nothing ((\r -> case r of { Just (i, _) | (fromIntegral i :: Unsigned 7) .&. 3 == 3 -> Just (truncateB ((fromIntegral i :: Unsigned 7) `shiftR` 2) :: Unsigned 5); _ -> Nothing }) <$> attention)
+  attentionGroups = pipe (repeat (repeat 0)) ((\r old -> maybe old (\(_, v) -> old <<+ v) r) <$> attention <*> attentionGroups)
+  full = pipe Nothing ((\case
+    Just (i, _)
+      | (fromIntegral i :: Unsigned 7) .&. 3 == 3
+      -> Just
+          (truncateB ((fromIntegral i :: Unsigned 7) `shiftR` 2) ::
+              Unsigned 5)
+    _ -> Nothing) <$> attention)
   attentionWrite = (\now next g vs before -> case (now, next) of
       (Just i, _) -> Just (placeOf g (0 :: Bit) i, map (!! (0 :: Index 2)) vs)
       (_, Just i) -> Just (placeOf g 1 i, map (!! (1 :: Index 2)) before)
-      _ -> Nothing) <$> full <*> hold Nothing full <*> headNumber <*> attentionGroups <*> hold (repeat (repeat 0)) attentionGroups
+      _ -> Nothing) <$> full <*> pipe Nothing full <*> headNumber <*> attentionGroups <*> pipe (repeat (repeat 0)) attentionGroups
   placeOf :: Unsigned 4 -> Bit -> Unsigned 5 -> WidePlace
   placeOf g h i = unpack (0 ++# (truncateB (pack g) :: BitVector 3) ++# pack h ++# pack i)
-  attended = (== Just maxBound) <$> hold Nothing full
+  attended = (== Just maxBound) <$> pipe Nothing full
 
   -- ---------------------------------------------------------------------------------------------------------
   -- Matrix results, in groups of 4
 
-  activationScale = hold (Scale 0 0) ((\s t old -> case s of { Just v | t == ToActivations -> v; _ -> old }) <$> converted <*> target <*> activationScale)
-  matrixExponent = hold 0 ((\ins es -> case ins of { Multiply m -> es !! m; _ -> 0 }) <$> instruction <*> exponents)
+  activationScale = pipe (Scale 0 0) ((\s t old -> case s of { Just v | t == ToActivations -> v; _ -> old }) <$> converted <*> target <*> activationScale)
+  matrixExponent = pipe 0 ((\ins es -> case ins of { MatrixProduct m -> es !! m; _ -> 0 }) <$> instruction <*> exponents)
   -- Logits have 8 fraction bits instead of 16.
-  amount = hold 0 ((\(Scale _ e) m l -> fromIntegral (extend e - m + (if l then 8 else 0))) <$> activationScale <*> matrixExponent <*> projecting) :: Signal dom (Unsigned 6)
+  amount = pipe 0 ((\(Scale _ e) m l -> fromIntegral (extend e - m + (if l then 8 else 0))) <$> activationScale <*> matrixExponent <*> projecting) :: Signal dom (Unsigned 6)
 
-  results = rescale (mux multiplying sumA (pure Nothing)) ((\(Scale m _) -> m) <$> activationScale) amount
-  resultCount = register 0 ((\run r n -> if not run then 0 else if isJust r then n + 1 else n) <$> running <*> results <*> resultCount) :: Signal dom Token
-  four = hold (repeat 0) ((\r old -> maybe old (old <<+) r) <$> results <*> four) :: Signal dom Values
-  lastRow = hold 0 ((\case { Multiply m -> lastOf m; _ -> 0 }) <$> instruction) :: Signal dom WidePlace
+  results = rescaler (mux multiplying sumA (pure Nothing)) ((\(Scale m _) -> m) <$> activationScale) amount
+  resultCount = register 0 ((\active r n -> if not active then 0 else if isJust r then n + 1 else n) <$> running <*> results <*> resultCount) :: Signal dom Token
+  four = pipe (repeat 0) ((\r old -> maybe old (old <<+) r) <$> results <*> four) :: Signal dom Values
+  lastRow = pipe 0 ((\case { MatrixProduct m -> lastOf m; _ -> 0 }) <$> instruction) :: Signal dom WidePlace
   lastOf m = case m of
     Query -> groupsOf Query; Key -> groupsOf Key; Value -> groupsOf Value; Output -> groupsOf Output
     Gate -> groupsOf Gate; Down -> groupsOf Down; Up -> groupsOf Up
@@ -357,17 +367,17 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
                                 <$> projecting <*> results <*> resultCount) :: Signal dom (Maybe WidePlace)
   collectedAll = (\c k l -> c && k == Just l) <$> collecting <*> collected <*> lastRow
 
-  projecting = is (== Multiply Embedding)
-  best = candidates ((&&) <$> begin <*> projecting)
-                    ((\l r n -> if l then (Candidate n . saturate) <$> r else Nothing) <$> projecting <*> results <*> resultCount)
-  scored = after d3 ((\l r n -> l && isJust r && n == number (vocabulary shape - 1)) <$> projecting <*> results <*> resultCount)
+  projecting = instructionFlag (== MatrixProduct Embedding)
+  best = candidates ((&&) <$> instructionStart <*> projecting)
+                    ((\l r n -> if l then Candidate n . saturated <$> r else Nothing) <$> projecting <*> results <*> resultCount)
+  scored = flagDelay d3 ((\l r n -> l && isJust r && n == number (vocabulary shape - 1)) <$> projecting <*> results <*> resultCount)
 
   -- ---------------------------------------------------------------------------------------------------------
   -- Vector unit and the memories around it
 
   -- Groups are counted out by a counter, or come from the collector.
-  lastGroup = hold 0 ((\one -> if one then 31 else number (modelSize shape `div` 4 - 1)) <$> oneHead) :: Signal dom WidePlace
-  counting = register Nothing (nextGroup <$> begin <*> is (\case { Elementwise {} -> True; _ -> False }) <*> lastGroup <*> counting)
+  lastGroup = pipe 0 ((\one -> if one then 31 else number (modelSize shape `div` 4 - 1)) <$> oneHead) :: Signal dom WidePlace
+  counting = register Nothing (nextGroup <$> instructionStart <*> instructionFlag (\case { Elementwise {} -> True; _ -> False }) <*> lastGroup <*> counting)
   nextGroup True True _ _ = Just 0
   nextGroup _ _ l (Just i) | i /= l = Just (i + 1)
   nextGroup _ _ _ _ = Nothing
@@ -382,30 +392,30 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   wideOut = memoryOf (SNat @1536) ((+) <$> base <*> issuePlace) wideWrite
 
   -- A simple dual-port memory with a register after it.
-  memoryOf :: forall n b. (KnownNat n, KnownNat b, 1 <= n)
-           => SNat n -> Signal dom (Unsigned b) -> Signal dom (Maybe (Unsigned b, Values)) -> Signal dom Values
-  memoryOf n at' w = hold (errorX "not read") (blockRamU NoClearOnReset n (const (errorX "not written")) at' w)
+  memoryOf :: forall n b. (KnownNat b, 1 <= n)
+         => SNat n -> Signal dom (Unsigned b) -> Signal dom (Maybe (Unsigned b, Values)) -> Signal dom Values
+  memoryOf n at' w = pipe (errorX "not read") (blockRamU NoClearOnReset n (const (errorX "not written")) at' w)
 
   groups = (\i s from direct' gate h w c k one -> case i of
       Nothing -> Nothing
       Just (_, l) -> Just (V.Group (operationOf s gate one) (if from == FromHidden then h else w)
-                                   (if direct' then k else case s of { Normalising _ -> c; Rotating -> c; _ -> repeat 0 }) l))
+                                   (if direct' then k else case s of { Normalisation _ -> c; Rotation -> c; _ -> repeat 0 }) l))
     <$> foldl (\s _ -> register Nothing s) issue (replicate d2 ()) <*> stepOf <*> source <*> multiplying <*> gating
-    <*> hiddenOut <*> wideOut <*> constant <*> later d2 (repeat 0) four <*> oneHead
+    <*> hiddenOut <*> wideOut <*> constant <*> delayLine d2 (repeat 0) four <*> oneHead
   operationOf s gate one = case s of
-    Measuring | one -> V.Measure V.Elements128
-              | modelSize shape == 256 -> V.Measure V.Elements256
-              | modelSize shape == 512 -> V.Measure V.Elements512
-              | otherwise -> V.Measure V.Elements2048
-    Normalising _ -> V.Normalise
-    Rotating -> V.Rotate
-    Passing -> if gate then V.Activate else V.Add
+    Measurement | one -> V.Measurement V.Elements128
+              | modelSize shape == 256 -> V.Measurement V.Elements256
+              | modelSize shape == 512 -> V.Measurement V.Elements512
+              | otherwise -> V.Measurement V.Elements2048
+    Normalisation _ -> V.Normalisation
+    Rotation -> V.Rotation
+    Transfer -> if gate then V.Activation else V.Addition
   (vectorReady, vectorOut) = V.vectorUnit groups
 
   outPlace = register 0 ((\o n -> case o of { Just (_, True) -> 0; Just _ -> n + 1; _ -> n }) <$> vectorOut <*> outPlace) :: Signal dom WidePlace
-  hiddenWrite = hold Nothing ((\e t o n -> if isJust e then e else case o of { Just (v, _) | t == ToHidden -> Just (truncateB n, v); _ -> Nothing })
+  hiddenWrite = pipe Nothing ((\e t o n -> if isJust e then e else case o of { Just (v, _) | t == ToHidden -> Just (truncateB n, v); _ -> Nothing })
                               <$> embeddingWrite <*> target <*> vectorOut <*> outPlace)
-  wideWrite = hold Nothing ((\a t o n b c k v -> case (a, o, k) of
+  wideWrite = pipe Nothing ((\a t o n b c k v -> case (a, o, k) of
       (Just w, _, _) -> Just w
       (_, Just (x, _), _) | t == ToWide -> Just (b + n, x)
       (_, _, Just i) | c -> Just (i, v)
@@ -414,32 +424,36 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
 
   -- A measurement is complete when the unit is ready again. It stops being ready one cycle after the first group.
   measuring = register False ((\i s d old -> case i of
-      Just (_, True) | s == Measuring -> True
+      Just (_, True) | s == Measurement -> True
       _ -> old && not d) <$> issue <*> stepOf <*> measured <*> measuring)
-  measured = (\a b r -> a && b && r) <$> measuring <*> after d5 measuring <*> vectorReady
+  measured = (\a b r -> a && b && r) <$> measuring <*> flagDelay d5 measuring <*> vectorReady
 
   -- ---------------------------------------------------------------------------------------------------------
   -- INT8 converter, and writing K and V to DRAM
 
   toInt8 = (\t -> t == ToActivations || t == ToQuery || t == ToKey || t == ToValue) <$> target
-  toDram = hold False ((\t -> t == ToKey || t == ToValue) <$> target)
+  toDram = pipe False ((\t -> t == ToKey || t == ToValue) <$> target)
   (_, small, converted) = quantiser toDram (mux toInt8 vectorOut (pure Nothing))
 
   -- 64 elements at a time.
-  sixteen = hold (repeat 0) ((\s old -> maybe old (\(_, v) -> old <<+ pack (reverse v)) s) <$> small <*> sixteen) :: Signal dom (Vec 16 (BitVector 32))
-  packedAt = register Nothing ((\s -> case s of { Just (i, _) | (fromIntegral i :: Unsigned 11) .&. 15 == 15 -> Just (truncateB ((fromIntegral i :: Unsigned 11) `shiftR` 4)); _ -> Nothing }) <$> small) :: Signal dom (Maybe (Unsigned 7))
-  packed = (\i v -> (\n -> (n, pack (reverse v))) <$> i) <$> packedAt <*> sixteen
+  sixteen = pipe (repeat 0) ((\s old -> maybe old (\(_, v) -> old <<+ pack (reverse v)) s) <$> small <*> sixteen) :: Signal dom (Vec 16 (BitVector 32))
+  packedAt = register Nothing ((\case
+    Just (i, _)
+      | (fromIntegral i :: Unsigned 11) .&. 15 == 15
+      -> Just (truncateB ((fromIntegral i :: Unsigned 11) `shiftR` 4))
+    _ -> Nothing) <$> small) :: Signal dom (Maybe (Unsigned 7))
+  packed = (\i v -> (, pack (reverse v)) <$> i) <$> packedAt <*> sixteen
 
   -- The scale waits until the last elements are in.
-  saved = register Nothing (save <$> toDram <*> target <*> packed <*> later d2 Nothing converted <*> block <*> request)
-  save False _ _ _ _ _ = Nothing
-  save _ t (Just (n, v)) _ b r =
+  saved = register Nothing (cacheWrite <$> toDram <*> target <*> packed <*> delayLine d2 Nothing converted <*> block <*> request)
+  cacheWrite False _ _ _ _ _ = Nothing
+  cacheWrite _ t (Just (n, v)) _ b r =
     Just (Write (number (if t == ToKey then keysAt else valuesAt) + unpack (0 ++# pack b ++# pack (position r) ++# (truncateB (pack n) :: BitVector 1))) maxBound v)
-  save _ t _ (Just (Scale m e)) b r =
+  cacheWrite _ t _ (Just (Scale m e)) b r =
     Just (Write (number (if t == ToKey then keyScalesAt else valueScalesAt) + unpack (0 ++# pack b ++# slice d12 d5 (position r)))
                 (3 `shiftL` (2 * fromIntegral (truncateB (position r) :: Unsigned 5)))
                 (pack (repeat ((truncateB (pack e) :: BitVector 5) ++# (truncateB (pack m) :: BitVector 11)) :: Vec 32 (BitVector 16))))
-  save _ _ _ _ _ _ = Nothing
+  cacheWrite _ _ _ _ _ _ = Nothing
 
   -- At most 3 writes wait, because the next head starts when all have been accepted.
   queueIn, queueOut :: Signal dom (Unsigned 2)
@@ -449,9 +463,9 @@ transformer shape start memory = (busy, best, Requests{burst = bursts, taken = t
   writes = (\i o w -> if i == o then Nothing else Just w) <$> queueIn <*> queueOut <*> queued
   queueEmpty = (==) <$> queueIn <*> queueOut
 
-  storing = register False ((\c d old -> c || (old && not d)) <$> after d4 (isJust <$> converted) <*> stored <*> storing)
+  storing = register False ((\c d old -> c || (old && not d)) <$> flagDelay d4 (isJust <$> converted) <*> stored <*> storing)
   stored = (&&) <$> storing <*> queueEmpty
-  flushed = (\f r e w -> f && r && e && w) <$> is (== Flush) <*> running <*> queueEmpty <*> written memory
+  flushed = (\f r e w -> f && r && e && w) <$> instructionFlag (== Flush) <*> running <*> queueEmpty <*> written memory
 
 -- | Split into elements, element 0 from the lowest bits.
 unpackLow :: forall n b. (KnownNat n, KnownNat b) => BitVector (n * b) -> Vec n (BitVector b)
@@ -479,4 +493,4 @@ transformerTop
      , Signal System (Maybe Burst), Signal System Bool, Signal System (Maybe Write) )
 transformerTop = exposeClockResetEnable $ \start place' a b c d ->
   let (busy, best, Requests{..}) = transformer qwen3 start (Memory a b c d)
-  in (busy, register Nothing ((!!) <$> best <*> place'), burst, taken, write)
+  in (busy, register Nothing ((!!) <$> best <*> place'), burst, taken, writeRequest)

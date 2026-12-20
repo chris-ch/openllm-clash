@@ -31,6 +31,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | Prototype on the AMD Kria KV260 instead of a Virtex-7 board | Cheaper, more memory bandwidth, no PC needed; see [board choice](#board-choice) |
 | 2026-12-20 | Use the AMD Kria KR260 instead of the KV260 | Same FPGA and memory, but in stock; see [change to the KR260](#change-to-the-kr260) |
 | 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
+| 2026-12-20 | ARM software first, then four positions per pass, then the generation loop in hardware | The software is needed to test the board; sharing reads brings the speed; see the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip) |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints

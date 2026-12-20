@@ -1,4 +1,3 @@
-{-# LANGUAGE NoStarIsType #-}
 -- | Where everything is in DRAM (doc/qwen3-sizes.md, sections 4 and 5). All addresses count beats of 64 bytes.
 module OpenLLM.Transformer.Layout
   ( Shape(..), qwen3, modelSize, feedSize

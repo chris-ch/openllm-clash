@@ -255,11 +255,26 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 **Done when** the output matches and speed is within 20% of the [estimates](qwen3-sizes.md#8-work-and-time-per-token), or the gap is explained.
 
+### Next steps after the complete chip
+
+Agreed on 2026-12-20, in this order:
+
+1. [ ] **Simple software for the ARM processor**, needed for phase 6: load the model, convert text to tokens and back,
+   chat format with thinking mode, stop tokens, and the random choice among the 20 candidates. It is also the reference
+   for step 3.
+2. [ ] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
+   then takes about 14 s instead of about 50 s, and [guessing by lookup](qwen3-results.md#guessing-by-lookup) can raise
+   generation to about 25 tokens/s. First check that it fits and still reaches 240 MHz.
+3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
+   This adds independence, not speed.
+
+Text conversion, the chat format, model loading and networking stay on the ARM processor.
+
 ## Open decisions
 
 | Decision | Needed by | Default |
 | -------- | --------- | ------- |
-| Positions per pass | After phase 2 synthesis | 1; aim for 4 if it fits |
+| Positions per pass | Step 2 of the [next steps](#next-steps-after-the-complete-chip) | 1 now; aim for 4 if it fits |
 
 ## Compatibility rules
 

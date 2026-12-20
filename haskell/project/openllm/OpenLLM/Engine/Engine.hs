@@ -1,4 +1,3 @@
-{-# LANGUAGE NoStarIsType #-}
 -- | The shared engine: multiplies rows arriving from DRAM by INT8 vectors held on chip.
 --
 -- One 512-bit beat per cycle, in one of two modes:
@@ -13,8 +12,9 @@ module OpenLLM.Engine.Engine
   ) where
 
 import Clash.Prelude
+import Data.Maybe (fromMaybe)
 import OpenLLM.Engine.Lane (Control(..), idle, lane)
-import OpenLLM.Engine.Rescale (rescale)
+import OpenLLM.Engine.Rescaler (rescaler)
 
 data Mode = Weights | KeyQuery
   deriving (Generic, NFDataX, Show, Eq)
@@ -57,27 +57,27 @@ engine row beats vectors = (dataCount, map position vectors)
   isScale = (\r (s, _) -> s < scaleBeats r) <$> row <*> counts
 
   control :: Signal dom Control
-  control = register idle (describe <$> row <*> beats <*> isScale <*> dataCount)
+  control = register idle (controlOf <$> row <*> beats <*> isScale <*> dataCount)
    where
-    describe Row{dataBeats} (Just _) False n = Control True (n == 0) (n == dataBeats - 1)
-    describe _ _ _ _ = idle
+    controlOf Row{dataBeats} (Just _) False n = Control True (n == 0) (n == dataBeats - 1)
+    controlOf _ _ _ _ = idle
 
   -- Group scales of the current row: 16 sets of 4 per beat.
-  scaleWrite = write <$> beats <*> isScale <*> (fst <$> counts)
+  scaleCommand = commandOf <$> beats <*> isScale <*> (fst <$> counts)
    where
-    write (Just beat) True s = Just (s, beat)
-    write _ _ _ = Nothing
+    commandOf (Just beat) True s = Just (s, beat)
+    commandOf _ _ _ = Nothing
 
   scaleBeat :: Signal dom Beat
-  scaleBeat = delay 0 (asyncRam d4 ((\n -> truncateB (n `shiftR` 4) :: Unsigned 2) <$> dataCount) scaleWrite)
+  scaleBeat = delay 0 (asyncRam d4 ((\n -> truncateB (n `shiftR` 4) :: Unsigned 2) <$> dataCount) scaleCommand)
 
   groupScales :: Signal dom (Vec 4 (Unsigned 8))
-  groupScales = pick <$> scaleBeat <*> delay 0 (truncateB <$> dataCount)
+  groupScales = groupOf <$> scaleBeat <*> delay 0 (truncateB <$> dataCount)
    where
-    pick beat n = map unpack (elements ((elements beat :: Vec 16 (BitVector 32)) !! (n :: Unsigned 4)))
+    groupOf beat n = map unpack (elements ((elements beat :: Vec 16 (BitVector 32)) !! (n :: Unsigned 4)))
 
   beat1 :: Signal dom Beat
-  beat1 = delay 0 (maybe 0 id <$> beats)
+  beat1 = delay 0 (fromMaybe 0 <$> beats)
 
   isWeights = (== Weights) . mode <$> row
 
@@ -86,10 +86,10 @@ engine row beats vectors = (dataCount, map position vectors)
   -- Cycle 2: the beat and the vectors meet. In KeyQuery mode the high halves go to the first two trees and
   -- the low halves to the other two.
   operands :: Signal dom (Vec 128 (Signed 5))
-  operands = delay (repeat 0) (arrange <$> isWeights <*> beat1)
+  operands = delay (repeat 0) (arrangement <$> isWeights <*> beat1)
    where
-    arrange True  beat = map (\w -> extend (unpack w :: Signed 4)) (elements beat)
-    arrange False beat =
+    arrangement True  beat = map (\w -> extend (unpack w :: Signed 4)) (elements beat)
+    arrangement False beat =
       let ks = elements beat :: Vec 64 (BitVector 8)
       in map (\k -> extend (unpack (slice d7 d4 k) :: Signed 4)) ks
          ++ map (\k -> unpack (0 ++# slice d3 d0 k)) ks
@@ -125,8 +125,8 @@ engineTop
   -> Signal System (Unsigned 16)
   -> Signal System (Unsigned 6)
   -> (Signal System (Maybe (Signed 32)), Signal System (Maybe (Signed 32)), Signal System (Maybe (Signed 32)))
-engineTop = exposeClockResetEnable $ \row beat write mantissa amount ->
-  let vector = blockRam (replicate d64 (repeat 0)) address (register Nothing write)
+engineTop = exposeClockResetEnable $ \row beat vectorWrite mantissa amount ->
+  let vector = blockRam (replicate d64 (repeat 0)) address (register Nothing vectorWrite)
       (address, outputs) = engine (register (Row Weights 1 16) row) (register Nothing beat) (vector :> Nil)
       (a, b) = head outputs
-  in (rescale a (register 0 mantissa) (register 0 amount), a, b)
+  in (rescaler a (register 0 mantissa) (register 0 amount), a, b)

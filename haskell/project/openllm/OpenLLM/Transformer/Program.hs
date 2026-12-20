@@ -8,14 +8,14 @@ import Clash.Prelude
 import OpenLLM.Transformer.Layout (Matrix(..))
 
 -- | What a load puts into the memory for constants.
-data Constants = LoadHeader | LoadFinalNorm | LoadAttentionNorm | LoadFeedNorm | LoadHeadNorms | LoadRotary
+data Constants = HeaderConstants | FinalNormConstants | AttentionNormConstants | FeedNormConstants | HeadNormConstants | RotaryConstants
   deriving (Generic, NFDataX, Show, Eq)
 
 data Step
-  = Measuring
-  | Normalising (Unsigned 10)  -- ^ place of the weights in the memory for constants
-  | Rotating
-  | Passing
+  = Measurement
+  | Normalisation (Unsigned 10)  -- ^ place of the weights in the memory for constants
+  | Rotation
+  | Transfer
   deriving (Generic, NFDataX, Show, Eq)
 
 data Source = FromHidden | FromWide
@@ -31,15 +31,15 @@ data Span = OneHead | WholeModel
 data Instruction
   = Load Constants
   | Elementwise Step Source Target Span
-  | Embed                  -- ^ put the row of the token into the hidden state
-  | Multiply Matrix        -- ^ INT8 activations times a matrix; see "OpenLLM.Transformer.Transformer" for where results go
-  | Flush                  -- ^ wait until K and V are in DRAM
-  | Attend                 -- ^ one KV head and its two query heads; results go to the wide memory
+  | EmbeddingLookup             -- ^ put the row of the token into the hidden state
+  | MatrixProduct Matrix        -- ^ INT8 activations times a matrix; see "OpenLLM.Transformer.Transformer" for where results go
+  | Flush                       -- ^ wait until K and V are in DRAM
+  | HeadAttention               -- ^ one KV head and its two query heads; results go to the wide memory
   | EachQueryHead (Unsigned 6)  -- ^ go back to this instruction for the next head, until the last one
   | EachKVHead (Unsigned 6)
   | EachLayer (Unsigned 6)
-  | StopUnlessWanted       -- ^ end here if nobody needs the next token, as for most of a prompt
-  | Finish
+  | OptionalEnd                 -- ^ end here if nobody needs the next token, as for most of a prompt
+  | ProgramEnd
   deriving (Generic, NFDataX, Show, Eq)
 
 -- | Places in the memory for constants, in groups of 4. The weights of a model norm are at 0.
@@ -48,50 +48,50 @@ headNormsPlace = 512
 rotaryPlace = 576
 
 program :: Vec 64 Instruction
-program = begin ++ attention ++ feedForward ++ end ++ repeat Finish
+program = opening ++ attention ++ feedForward ++ closing ++ repeat ProgramEnd
  where
-  begin
-    =  Load LoadHeader
-    :> Embed
+  opening
+    =  Load HeaderConstants
+    :> EmbeddingLookup
     :> Nil
   attention
-    =  Load LoadAttentionNorm                                                    -- 2
-    :> Load LoadHeadNorms
-    :> Load LoadRotary
-    :> Elementwise Measuring FromHidden Nowhere WholeModel
-    :> Elementwise (Normalising 0) FromHidden ToActivations WholeModel
-    :> Multiply Query
-    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 8
-    :> Elementwise (Normalising headNormsPlace) FromWide ToWide OneHead
-    :> Elementwise Rotating FromWide ToQuery OneHead
+    =  Load AttentionNormConstants                                               -- 2
+    :> Load HeadNormConstants
+    :> Load RotaryConstants
+    :> Elementwise Measurement FromHidden Nowhere WholeModel
+    :> Elementwise (Normalisation 0) FromHidden ToActivations WholeModel
+    :> MatrixProduct Query
+    :> Elementwise Measurement FromWide Nowhere OneHead                          -- 8
+    :> Elementwise (Normalisation headNormsPlace) FromWide ToWide OneHead
+    :> Elementwise Rotation FromWide ToQuery OneHead
     :> EachQueryHead 8
-    :> Multiply Key
-    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 13
-    :> Elementwise (Normalising (headNormsPlace + 32)) FromWide ToWide OneHead
-    :> Elementwise Rotating FromWide ToKey OneHead
+    :> MatrixProduct Key
+    :> Elementwise Measurement FromWide Nowhere OneHead                          -- 13
+    :> Elementwise (Normalisation (headNormsPlace + 32)) FromWide ToWide OneHead
+    :> Elementwise Rotation FromWide ToKey OneHead
     :> EachKVHead 13
-    :> Multiply Value
-    :> Elementwise Passing FromWide ToValue OneHead                              -- 18
+    :> MatrixProduct Value
+    :> Elementwise Transfer FromWide ToValue OneHead                             -- 18
     :> EachKVHead 18
     :> Flush
-    :> Attend                                                                    -- 21
+    :> HeadAttention                                                             -- 21
     :> EachKVHead 21
-    :> Elementwise Passing FromWide ToActivations WholeModel
-    :> Multiply Output
+    :> Elementwise Transfer FromWide ToActivations WholeModel
+    :> MatrixProduct Output
     :> Nil
   feedForward
-    =  Load LoadFeedNorm
-    :> Elementwise Measuring FromHidden Nowhere WholeModel
-    :> Elementwise (Normalising 0) FromHidden ToActivations WholeModel
-    :> Multiply Gate
-    :> Multiply Up
-    :> Multiply Down
+    =  Load FeedNormConstants
+    :> Elementwise Measurement FromHidden Nowhere WholeModel
+    :> Elementwise (Normalisation 0) FromHidden ToActivations WholeModel
+    :> MatrixProduct Gate
+    :> MatrixProduct Up
+    :> MatrixProduct Down
     :> EachLayer 2
     :> Nil
-  end
-    =  StopUnlessWanted
-    :> Load LoadFinalNorm
-    :> Elementwise Measuring FromHidden Nowhere WholeModel
-    :> Elementwise (Normalising 0) FromHidden ToActivations WholeModel
-    :> Multiply Embedding
+  closing
+    =  OptionalEnd
+    :> Load FinalNormConstants
+    :> Elementwise Measurement FromHidden Nowhere WholeModel
+    :> Elementwise (Normalisation 0) FromHidden ToActivations WholeModel
+    :> MatrixProduct Embedding
     :> Nil

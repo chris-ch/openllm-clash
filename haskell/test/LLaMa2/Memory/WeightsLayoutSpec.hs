@@ -3,6 +3,7 @@ module LLaMa2.Memory.WeightsLayoutSpec (spec) where
 import Clash.Prelude
 import qualified Clash.Signal as CS
 import qualified Data.List as DL
+import Data.Maybe (fromMaybe, listToMaybe)
 import qualified LLaMa2.Memory.AXI.Master as Master
 import qualified LLaMa2.Memory.AXI.Slave as Slave
 import LLaMa2.Memory.AXI.Types
@@ -273,7 +274,7 @@ axiRowFetcherIntegrationTests = describe "WeightsLayout - axiRowFetcher - Integr
             arvalids = P.take maxCycles $ sample arvalidSignal
 
             validIndices = DL.findIndices id valids
-            firstValid = if not (DL.null validIndices) then DL.head validIndices else 0
+            firstValid = fromMaybe 0 (listToMaybe validIndices)
             secondValid = if P.length validIndices >= 2 then validIndices P.!! 1 else 0
 
             firstData = outputs P.!! firstValid

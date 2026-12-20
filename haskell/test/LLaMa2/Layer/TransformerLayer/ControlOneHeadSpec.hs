@@ -153,10 +153,10 @@ spec = do
           fireAt    = 1
           (outs, valids, _readys) = runSingleStart maxCycles fireAt
           events    = collectValidEvents outs valids
-          (_, got) = P.head events
           tol      = 0.01
           
         P.length (DL.elemIndices True valids) `shouldSatisfy` (== 1)
+        ((_, got) : _) <- pure events
         withinTolVec tol got goldenWOx `shouldBe` True
 
       it "accepts exactly N handshaked starts and produces N completions with correct results" $ do

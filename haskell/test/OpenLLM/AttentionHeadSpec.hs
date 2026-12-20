@@ -5,9 +5,9 @@ import qualified Clash.Sized.Vector as V
 import qualified Data.List as L
 import Data.Maybe (catMaybes)
 import OpenLLM.AttentionHead (HeadBeat(..), attentionWithEngine)
-import OpenLLM.Reference (attentionWeights, quantise, weightedValues)
+import OpenLLM.Reference (attentionWeights, quantised, weightedValues)
 import OpenLLM.Scores (KeyScale(..), QueryScale)
-import OpenLLM.Vectors (field, readVectors, single)
+import OpenLLM.Vectors (field, single, testVector, testVectors)
 import Test.Hspec
 import Test.QuickCheck
 import qualified Prelude as P
@@ -44,22 +44,22 @@ stepsOf :: Job -> [Step]
 stepsOf (qs, ks, vs) = queryOf qs P.++ P.map (Data . Just) (beatsOf ks P.++ beatsOf vs)
 
 -- | Results of both heads for each job.
-run :: [Step] -> Int -> [([Integer], [Integer])]
-run steps jobs =
+unitResults :: [Step] -> Int -> [([Integer], [Integer])]
+unitResults steps jobs =
   [ (P.map (toInteger . (!! (0 :: Index 2)) . P.snd) r, P.map (toInteger . (!! (1 :: Index 2)) . P.snd) r)
   | r <- chunks 128 (checked results) ]
  where
   checked r | P.map (P.fromIntegral . P.fst) r == P.concat (P.replicate (P.length r `div` 128) [0 .. 127 :: Int]) = r
             | otherwise = error "elements out of order"
   results = catMaybes (sampleN (P.length steps + 320 * jobs + 20) output)
-  output = withClockResetEnable clockGen resetGen enableGen loop
-  loop :: HiddenClockResetEnable System => Signal System (Maybe (Index 128, Vec 2 (Signed 32)))
-  loop = o
+  output = withClockResetEnable clockGen resetGen enableGen harness
+  harness :: HiddenClockResetEnable System => Signal System (Maybe (Index 128, Vec 2 (Signed 32)))
+  harness = o
    where
-    (ready, o) = attentionWithEngine scales write input
+    (ready, o) = attentionWithEngine scales queryWrite input
     waiting = register steps ((\r w -> if r then P.drop 1 w else w) <$> ready <*> waiting)
     scales = register (repeat (0, 0)) ((\w old -> case w of { (Query s _ _ : _) -> s; _ -> old }) <$> waiting <*> scales)
-    write = (\r w -> case w of { (Query _ i q : _) | r -> Just (i, q); _ -> Nothing }) <$> ready <*> waiting
+    queryWrite = (\r w -> case w of { (Query _ i q : _) | r -> Just (i, q); _ -> Nothing }) <$> ready <*> waiting
     input = (\case { (Data x : _) -> x; _ -> Nothing }) <$> waiting
 
 withGaps :: [Step] -> Gen [Step]
@@ -67,8 +67,8 @@ withGaps xs = P.concat <$> P.mapM (\x -> do { n <- frequency [(4, pure 0), (1, c
 
 spec :: Spec
 spec = describe "Attention head" $ do
-  cases <- runIO (readVectors "attention")
-  table <- runIO (field "exp2" . P.head <$> readVectors "tables")
+  cases <- runIO (testVectors "attention")
+  table <- runIO (field "exp2" <$> testVector "tables")
   let expected ((q0, q1), ks, vs) = (one q0, one q1)
        where one q = weightedValues (attentionWeights table q ks) vs
       query c = (field "q" c, single "q_mantissa" c, P.fromInteger (single "q_exponent" c))
@@ -77,23 +77,23 @@ spec = describe "Attention head" $ do
       jobOf a b = ((query a, query b), scaled "k" a, scaled "v" a)
 
   it "reproduces two query heads of the Python model" $ do
-    let [short, a, b] = cases
+    [short, a, b] <- pure cases
     P.map (P.length . field "k_mantissa") [short, a] `shouldSatisfy` P.all (> 4)
     field "k" a `shouldBe` field "k" b
-    run (P.concatMap stepsOf [jobOf short short, jobOf a b]) 2
+    unitResults (P.concatMap stepsOf [jobOf short short, jobOf a b]) 2
       `shouldBe` [(field "y" short, field "y" short), (field "y" a, field "y" b)]
 
   it "handles a full context of 8,192 positions" $ do
     -- 48 real vectors again and again, with scales that make every score different.
-    let [_, a, b] = cases
-        longer vs = [(v, 1024 + (m + 7 * i) `mod` 1024, e) | (i, (v, m, e)) <- P.zip [0 .. 8191] (P.cycle vs)]
+    [_, a, b] <- pure cases
+    let longer vs = [(v, 1024 + (m + 7 * i) `mod` 1024, e) | (i, (v, m, e)) <- P.zip [0 .. 8191] (P.cycle vs)]
         job = ((query a, query b), longer (scaled "k" a), longer (scaled "v" a))
-    run (stepsOf job) 1 `shouldBe` [expected job]
+    unitResults (stepsOf job) 1 `shouldBe` [expected job]
 
   it "computes random heads, with gaps and one after the other" $
     withMaxSuccess 60 $ forAll (choose (1, 3)) $ \count -> forAll (vectorOf count anyJob) $ \jobs ->
       forAll (withGaps (P.concatMap stepsOf jobs)) $ \steps ->
-        run steps count === P.map expected jobs
+        unitResults steps count === P.map expected jobs
  where
   anyJob = do
     positions <- choose (1, 12)
@@ -104,6 +104,6 @@ spec = describe "Attention head" $ do
     ks <- vectorOf positions (vector' size)
     width <- choose (2, 30)
     vs <- vectorOf positions (vector' width)
-    pure ((quantise 16 q0, quantise 16 q1), P.map (quantise 11) ks, P.map (quantise 11) vs)
+    pure ((quantised 16 q0, quantised 16 q1), P.map (quantised 11) ks, P.map (quantised 11) vs)
   vector' :: Int -> Gen [Integer]
-  vector' size = vectorOf 128 (toInteger <$> choose (-2 P.^ size, 2 P.^ size - 1 :: Int))
+  vector' size = vectorOf 128 (toInteger <$> choose (-(2 P.^ size), 2 P.^ size - 1 :: Int))

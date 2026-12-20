@@ -1,14 +1,13 @@
-{-# LANGUAGE NoStarIsType #-}
 -- | Small pipelined building blocks with the rounding rules of doc/qwen3-numerics.md.
 module OpenLLM.Arithmetic
-  ( saturate, leadingZeros, roundShift, divider, after, later
+  ( saturated, leadingZeros, roundingShifter, divider, flagDelay, delayLine
   ) where
 
 import Clash.Prelude
 
 -- | Clip to a narrower format.
-saturate :: forall a b. (KnownNat a, KnownNat b) => Signed a -> Signed b
-saturate x
+saturated :: forall a b. (KnownNat a, KnownNat b) => Signed a -> Signed b
+saturated x
   | resize kept == x = kept
   | x < 0            = minBound
   | otherwise        = maxBound
@@ -24,21 +23,21 @@ leadingZeros x = bitCoerce (foldr (\(i, b) rest -> if b /= 0 then (i, inByte b) 
   inByte b = fromIntegral (countLeadingZeros b)
 
 -- | Delay a flag, for matching the latency of a pipeline.
-after :: HiddenClockResetEnable dom => SNat n -> Signal dom Bool -> Signal dom Bool
-after n flag = foldl (\s _ -> register False s) flag (replicate n ())
+flagDelay :: HiddenClockResetEnable dom => SNat n -> Signal dom Bool -> Signal dom Bool
+flagDelay n flag = foldl (\s _ -> register False s) flag (replicate n ())
 
 -- | Delay any value by n cycles. Without a reset, so that it fits in shift registers made of LUTs.
-later :: (HiddenClockResetEnable dom, NFDataX a) => SNat n -> a -> Signal dom a -> Signal dom a
-later n initial value = foldl (\s _ -> delay initial s) value (replicate n ())
+delayLine :: (HiddenClockResetEnable dom, NFDataX a) => SNat n -> a -> Signal dom a -> Signal dom a
+delayLine n initial value = foldl (\s _ -> delay initial s) value (replicate n ())
 
 -- | round(x, n), that is (x + 2^(n-1)) >> n, then saturated. Takes 3 cycles. The type of x must have two
 -- bits more than its largest value needs.
-roundShift
+roundingShifter
   :: forall a b dom. (HiddenClockResetEnable dom, KnownNat a, KnownNat b)
   => Signal dom (Signed a)
   -> Signal dom (Unsigned 6)
   -> Signal dom (Signed b)
-roundShift x n = delay 0 ((\v -> saturate ((v + 1) `shiftR` 1)) <$> fine)
+roundingShifter x n = delay 0 ((\v -> saturated ((v + 1) `shiftR` 1)) <$> fine)
  where
   -- Doubling first makes a shift by 0 fall out of the same rounding step: ((2x >> n) + 1) >> 1.
   coarse, fine :: Signal dom (Signed a)

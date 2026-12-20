@@ -1,7 +1,7 @@
 -- | The complete model in plain integers, put together from the steps of "OpenLLM.Reference", and its image in
 -- DRAM (doc/qwen3-sizes.md).
 module OpenLLM.ReferenceModel
-  ( Tables(..), MatrixData(..), Layer(..), Model(..), Scaled, Caches, runModel, image, cacheImage, rotary, randomModel
+  ( Tables(..), MatrixData(..), Layer(..), Model(..), Scaled, Caches, modelResult, image, cacheImage, rotary, randomModel
   ) where
 
 import Data.Bits (shiftL, (.&.), (.|.))
@@ -32,47 +32,51 @@ chunks :: Int -> [a] -> [[a]]
 chunks _ [] = []
 chunks n xs = let (a, b) = splitAt n xs in a : chunks n b
 
+-- | All KV heads have the same number of positions.
+earlierPositions :: Caches -> Int
+earlierPositions = maximum . map (length . fst)
+
 -- | cos and sin of the 64 pairs at a position, S2.14.
 rotary :: Int -> [(Integer, Integer)]
 rotary p = [(fixed (cos a), fixed (sin a)) | i <- [0 .. 63 :: Int], let a = fromIntegral p * 1e6 ** (negate (fromIntegral i) / 64)]
  where fixed v = floor (v * 16384 + 0.5 :: Double)
 
 -- | One token. New K and V are added to the caches of each layer. The 20 best candidates: token and logit.
-runModel :: Tables -> Model -> [Caches] -> Int -> ([Caches], [(Int, Integer)])
-runModel tables Model{..} caches token = (caches', take 20 (sortOn (negate . snd) (zip [0 ..] logits)))
+modelResult :: Tables -> Model -> [Caches] -> Int -> ([Caches], [(Int, Integer)])
+modelResult tables Model{..} caches token = (caches', take 20 (sortOn (negate . snd) (zip [0 ..] logits)))
  where
   (weights, scales) = matrixRows embedding !! token
-  x0 = [rnd (w * s) (negate (matrixExponent embedding) - 16) | (w, s) <- zip weights (concatMap (replicate 32) scales)]
-  (x, caches') = mapAccumL (\v (layer, c) -> let (c', v') = runLayer tables layer c v in (v', c')) x0 (zip modelLayers caches)
-  logits = product' 8 embedding (quantise 16 (rmsnorm (roots tables) x finalNorm))
+  x0 = [rounded (w * s) (negate (matrixExponent embedding) - 16) | (w, s) <- zip weights (concatMap (replicate 32) scales)]
+  (x, caches') = mapAccumL (\v (layer, c) -> let (c', v') = layerResult tables layer c v in (v', c')) x0 (zip modelLayers caches)
+  logits = product' 8 embedding (quantised 16 (rmsnorm (roots tables) x finalNorm))
 
 -- | Matrix times an INT8 vector, with the given number of fraction bits.
 product' :: Int -> MatrixData -> Scaled -> [Integer]
 product' fraction MatrixData{..} (q, mantissa, e) =
-  [ sat (16 + fraction) (rnd (total * mantissa) (e - matrixExponent + 16 - fraction))
+  [ saturatedTo (16 + fraction) (rounded (total * mantissa) (e - matrixExponent + 16 - fraction))
   | (ws, ss) <- matrixRows
   , let total = foldl' (+) 0 (zipWith (*) ss (map sum (chunks 32 (zipWith (*) ws q)))) ]
 
 -- | New K and V are added to the caches. The position is the length of the caches.
-runLayer :: Tables -> Layer -> Caches -> [Integer] -> (Caches, [Integer])
-runLayer Tables{..} Layer{..} caches x = (caches', zipWith add x' (multiply Down gated))
+layerResult :: Tables -> Layer -> Caches -> [Integer] -> (Caches, [Integer])
+layerResult Tables{..} Layer{..} caches x = (caches', zipWith saturatedSum x' (matrixProduct Down gated))
  where
-  add a b = sat 32 (a + b)
-  position = length (fst (head caches))
-  multiply m = product' 16 (matrixOf m)
-  turned v = let (as, bs) = unzip (zipWith rotate (rotary position) (uncurry zip (splitAt 64 v))) in as ++ bs
+  saturatedSum a b = saturatedTo 32 (a + b)
+  position = earlierPositions caches
+  matrixProduct m = product' 16 (matrixOf m)
+  turned v = let (as, bs) = unzip (zipWith rotated (rotary position) (uncurry zip (splitAt 64 v))) in as ++ bs
   normal = rmsnorm roots
 
-  h = quantise 16 (normal x attentionNorm)
-  qs = [quantise 16 (turned (normal q queryNorm)) | q <- chunks 128 (multiply Query h)]
-  ks = [quantise 11 (turned (normal k keyNorm)) | k <- chunks 128 (multiply Key h)]
-  vs = map (quantise 11) (chunks 128 (multiply Value h))
+  h = quantised 16 (normal x attentionNorm)
+  qs = [quantised 16 (turned (normal q queryNorm)) | q <- chunks 128 (matrixProduct Query h)]
+  ks = [quantised 11 (turned (normal k keyNorm)) | k <- chunks 128 (matrixProduct Key h)]
+  vs = map (quantised 11) (chunks 128 (matrixProduct Value h))
   caches' = [(a ++ [k], b ++ [v]) | ((a, b), k, v) <- zip3 caches ks vs]
   attention = [ weightedValues (attentionWeights powers q kc) vc
               | (pair, (kc, vc)) <- zip (chunks 2 qs) caches', q <- pair ]
-  x' = zipWith add x (multiply Output (quantise 16 (concat attention)))
-  h' = quantise 16 (normal x' feedNorm)
-  gated = quantise 16 (zipWith (\g u -> sat 32 (rnd (silu curve g * u) 8)) (multiply Gate h') (multiply Up h'))
+  x' = zipWith saturatedSum x (matrixProduct Output (quantised 16 (concat attention)))
+  h' = quantised 16 (normal x' feedNorm)
+  gated = quantised 16 (zipWith (\g u -> saturatedTo 32 (rounded (silu curve g * u) 8)) (matrixProduct Gate h') (matrixProduct Up h'))
 
 -- | Elements of the given width packed into beats, element 0 in the lowest bits.
 beats :: Int -> [Integer] -> [Integer]
@@ -111,7 +115,7 @@ cacheImage shape number caches = concat
         vectors at ss scalesAt =
           zip [at + block * 16384 ..] (concat [beats 8 v | (v, _, _) <- ss])
           ++ zip [scalesAt + block * 256 ..] (beats 16 [m .|. ((fromIntegral e .&. 31) `shiftL` 11) | (_, m, e) <- ss]) ]
-  ++ concat [ zip [rotaryAt + 4 * p ..] (beats 16 (concat [[c, s] | (c, s) <- rotary p])) | p <- [0 .. length (fst (head caches)) + 4] ]
+  ++ concat [ zip [rotaryAt + 4 * p ..] (beats 16 (concat [[c, s] | (c, s) <- rotary p])) | p <- [0 .. earlierPositions caches + 4] ]
 
 -- | Random weights with exponents that keep all values at realistic sizes.
 randomModel :: Shape -> Int -> Gen Model
