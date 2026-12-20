@@ -40,6 +40,7 @@ the 20 best candidates after each token.
 | [Plan](doc/qwen3-plan.md) | Phases, what is done and what comes next |
 | [Results](doc/qwen3-results.md) | Measurements, analysis and decisions |
 | [Sizes](doc/qwen3-sizes.md) | Memory layout, registers, and work per token |
+| [Board guide](doc/board-setup.md) | From the box to a chat on the KR260 |
 | [Number formats](doc/qwen3-numerics.md) | Exact integer arithmetic of every step |
 
 ## Getting started
@@ -65,6 +66,7 @@ make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
 make check-memory   # run the memory test on simulated hardware, about a minute
 make bitstream-memory  # build the memory test for the board, to temp/board-memory/openllm.bit
+make board-package  # collect everything that the board needs, then: make board-copy BOARD=ubuntu@<address>
 ```
 
 `tools/container.sh <command>` runs any other command in `haskell/` inside the container. VS Code's Haskell extension
@@ -79,6 +81,7 @@ also uses the container, through `tools/hls.sh`.
 | [`interface`](interface) | Registers and memory layout for the software, exported from the Haskell code (`make interface`) |
 | [`host`](host) | The software that drives the chip: text, chat format and random choice |
 | [`python`](python) | Quantisation, the exact integer model and evaluation |
+| [`board`](board) | Set-up and commands on the board |
 | [`tools`](tools) | Simulation with Verilator, and Vivado scripts |
 
 ## Tests

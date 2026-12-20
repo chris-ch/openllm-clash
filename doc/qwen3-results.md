@@ -635,6 +635,35 @@ as the ports allow (16 GB/s), and its pauses are invented.
 - **Not tested:** anything on a real board. That includes the register access of `host/board.py`, which was only tested
   on an ordinary file.
 
+### Software for the board
+
+2026-12-20. The programs in `host/` now also run on the board (`--board`), and `make board-package` collects everything the
+board needs. The steps are in the [board guide](board-setup.md). **Nothing has run on a real board yet.**
+
+| Decision | Reason |
+| -------- | ------ |
+| The start-up option `mem=2047M` keeps Linux out of the upper half | One line in `/etc/default/flash-kernel`, instead of a changed device tree. The kernel source shows that memory is kept from the lowest address. The last megabyte of the lower half belongs to the board's firmware, and 2,048 could give Linux the first megabyte of the upper half |
+| Registers and memory through `/dev/mem` | No driver of our own. The processor does not cache this memory, so it always sees the same as the chip |
+| The model file is read straight into that memory, in whole pages | Uncached memory allows only aligned accesses |
+| The overlay sets the clock, then the port widths and a reset | The configuration of the FPGA does not contain the processor's clock and port settings |
+| Python packages are copied along | The board may have no internet |
+
+**Checked without a board:**
+
+- The chip of the memory test read the complete model in simulation and got the sum of the file.
+- **Against Ubuntu's image for the board** (24.04, 2025-04-23): it contains `xmutil`, `rsync` and Python 3.12; its kernel
+  allows `/dev/mem` outside its own memory and has the drivers for clock and ports; the overlays fit its device tree.
+  `make` is missing, so the board gets a script instead.
+- `xmutil` reports success even if loading fails. The script checks its answer, because using a chip that is not there
+  can freeze the board.
+- The port settings agree with the ones that Vivado exports.
+- The setup script works on copies of the settings file, with a stand-in for `flash-kernel`.
+- The packaged software runs on an emulated ARM processor: text conversion, loading and registers, with ordinary files
+  in place of the real memory.
+
+**Only the board can show:** whether `board/openllm` as a whole, loading a chip, the access to it and the memory limit work
+together, the real clock, and the loading time. The memory test measures the clock, because every speed depends on it.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [Kria board decision](#board-choice), but the findings on block RAM and lookup still

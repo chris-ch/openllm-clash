@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Everything to do on the KR260, in the folder that `make board-copy` has put there:
+#
+#   ./openllm setup         once: install the chips, keep Linux out of the upper 2 GB of memory; then restart the board
+#   ./openllm memory-test   check the memory and measure its speed, then load the model and check it
+#   ./openllm check         compare the chip with the Python model
+#   ./openllm chat          chat with the chip; --no-think answers without thinking
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# Only root may use the registers and the memory of the chip.
+run() { sudo PYTHONPATH=packages python3 "$@"; }
+load() {
+  sudo xmutil unloadapp >/dev/null || true  # nothing may be loaded yet
+  # xmutil succeeds even if nothing was loaded, and using a chip that is not there can freeze the board.
+  local answer
+  answer=$(sudo xmutil loadapp "$1" 2>&1)
+  if [[ ! $answer =~ "Loaded with slot_handle "[0-9] ]]; then
+    echo "error: the chip $1 is not loaded: $answer" >&2
+    exit 1
+  fi
+}
+
+command=${1:-}
+shift || true
+case $command in
+  setup) sudo ./setup.sh ;;
+  memory-test)
+    load openllm-memory-test
+    run host/memory_test.py --board "$@"
+    run host/memory_test.py --board --image
+    ;;
+  check) load openllm; run host/check.py --board ;;
+  chat) load openllm; run host/generate.py --board --chat "$@" ;;
+  *) sed -n '2,7p' openllm; exit 2 ;;
+esac

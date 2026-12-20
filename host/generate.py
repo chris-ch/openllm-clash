@@ -4,12 +4,13 @@
     uv run python generate.py --chat "What is 2 + 2?"                 one question, with thinking
     uv run python generate.py --chat                                  a conversation; /new starts again, Ctrl-D quits
 
-The chip is simulated for now (tools/simulator.sh), at about 30 seconds per token.
+Without --board, the chip is simulated (tools/simulator.sh), at about 30 seconds per token.
 """
 import argparse
 import sys
 import time
 
+from board import board_with_model
 from chip import INTERFACE, Chip, ChipError, SimulatedRegisters
 from conversation import Conversation
 from sampler import Sampler
@@ -50,6 +51,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("prompt", nargs="?")
     parser.add_argument("--chat", action="store_true", help="use the chat format")
+    parser.add_argument("--board", action="store_true", help="use the real board instead of the simulation")
+    parser.add_argument("--reload", action="store_true", help="load the model into the board's memory even if it seems to be there")
     parser.add_argument("--no-think", action="store_true", help="chat without thinking")
     parser.add_argument("--new", type=int, help="most tokens to write; default: until the model stops")
     parser.add_argument("--temperature", type=float, help="0 always takes the best candidate (default: 0.6, or 0.7 without thinking)")
@@ -66,8 +69,9 @@ def main():
         args.top_p = 0.8 if args.no_think else 0.95
 
     text = Text()
-    registers = SimulatedRegisters()
+    registers = None
     try:
+        registers = board_with_model(args.reload) if args.board else SimulatedRegisters()
         chip = Chip(registers, args.layers)
         conversation = Conversation(chip, Sampler(args.temperature, args.top_p, args.seed), text.stop_tokens,
                                     guessing=not args.no_guess)
@@ -90,10 +94,11 @@ def main():
                 return
     except (EOFError, KeyboardInterrupt):
         print()
-    except (ChipError, ValueError) as error:
+    except (ChipError, OSError, ValueError) as error:
         sys.exit(f"error: {error}")
     finally:
-        registers.close()
+        if registers:
+            registers.close()
 
 
 if __name__ == "__main__":

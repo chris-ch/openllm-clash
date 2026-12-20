@@ -1,15 +1,18 @@
 """Check the memory through the four ports of the chip and measure its speed, with the design "memory_test".
 
     uv run python memory_test.py                      on simulated hardware, a small part of the memory
-    sudo .venv/bin/python memory_test.py --board      on the real board: overwrites all memory of the chip (2 GB)
+    ... memory_test.py --board                        on the real board: overwrites all memory of the chip (2 GB)
+    ... memory_test.py --image                        check that the chip sees the complete model in its memory
 """
 import argparse
 import random
 import sys
+import time
 from dataclasses import dataclass
 
-from board import BoardRegisters, require_free_memory
-from chip import BITS, IMAGE_ADDRESS, INTERFACE, ChipError, SimulatedRegisters
+from board import BoardRegisters, board_with_model, require_free_memory
+from chip import BITS, IMAGE, IMAGE_ADDRESS, INTERFACE, ChipError, SimulatedRegisters
+from model_image import known_description
 
 TEST = INTERFACE["memory_test"]
 REGISTERS, OPERATIONS = TEST["registers"], TEST["operations"]
@@ -70,6 +73,19 @@ def wrong_beats(test, size, seed):
     return sum(test.run("read_range", first, count, seed).wrong for first, count in jobs(size))
 
 
+def image_is_right(test, expected):
+    """Whether the chip reads the same sum from its memory as the file has."""
+    results = [test.run("read_range", first, count) for first, count in jobs(expected["size"])]
+    return sum(result.sum for result in results) % 2**32 == expected["sum"]
+
+
+def measured_clock(test, count=MOST):
+    """Cycles per second, by the clock of the processor. Right to about 2%."""
+    began = time.monotonic()
+    cycles = test.run("read_range", 0, count).cycles
+    return cycles / (time.monotonic() - began)
+
+
 def speed(name, result):
     rate = result.beats / result.cycles
     print(f"{name:34} {rate:6.1%} of the cycles deliver, {rate * BEAT * CLOCK / 1e9:5.2f} GB/s, {rate * BEAT * CLOCK / PEAK:4.0%} of the "
@@ -87,6 +103,7 @@ def main():
     parser.add_argument("--board", action="store_true", help="use the real board instead of the simulation")
     parser.add_argument("--megabytes", type=int, help="how much to check (default: 2, or 2048 on the board)")
     parser.add_argument("--random", action="store_true", help="simulate a memory that pauses and answers late")
+    parser.add_argument("--image", action="store_true", help="check the model in the memory instead; loads it if necessary")
     args = parser.parse_args()
     size = (args.megabytes or (2048 if args.board else 2)) * 2**20
     limit = 2**31 if args.board else INTERFACE["layout"]["end"]
@@ -94,12 +111,23 @@ def main():
         parser.error(f"--megabytes must be from 1 to {limit // 2**20}")
     registers = None
     try:
-        if args.board:
+        if args.board and args.image:
+            registers = board_with_model()
+        elif args.board:
             require_free_memory(2**31)
             registers = BoardRegisters()
         else:
-            registers = SimulatedRegisters(args.random, "memory_test", None)
+            registers = SimulatedRegisters(args.random, "memory_test", IMAGE if args.image else None)
         test, wrong = MemoryTest(registers), 0
+        if args.image:
+            right = image_is_right(test, known_description())
+            print("RESULT the chip sees the complete model" if right else "RESULT the model in memory is damaged")
+            sys.exit(0 if right else 1)
+        if args.board:
+            clock = measured_clock(test)
+            print(f"the clock of the chip runs at about {clock / 1e6:.0f} MHz")
+            if abs(clock / CLOCK - 1) > 0.05:
+                raise ChipError(f"the clock should run at {CLOCK / 1e6:.0f} MHz")
         for seed in (random.getrandbits(32), 0, 0xFFFFFFFF):
             found = wrong_beats(test, size, seed)
             wrong += found

@@ -1,0 +1,30 @@
+// What Linux on the KR260 has to do when it loads a chip: set the clock, then the widths of the memory ports, then give
+// the chip a reset. DESIGN and CLOCK are filled in by tools/package-board.sh.
+//
+// The chip itself is not described here, so that no driver claims its registers: the software uses them directly.
+/dts-v1/;
+/plugin/;
+
+&fpga_full {
+	firmware-name = "DESIGN.bit.bin";
+};
+
+&amba {
+	// Before the ports, because those end with the reset.
+	openllm_clock: openllm-clock {
+		compatible = "xlnx,fclk";
+		#clock-cells = <0>;
+		clocks = <&zynqmp_clk 71>;  // PL0
+		clock-output-names = "openllm_clock";
+		assigned-clocks = <&zynqmp_clk 71>;
+		assigned-clock-rates = <CLOCK>;
+	};
+
+	// Values from psu_init.tcl in temp/board/openllm.xsa: HP0 to HP3 (registers 4 to 11) are 128 bits wide, and the
+	// port for the chip's registers (14) is 32 bits wide.
+	openllm_ports: openllm-ports {
+		compatible = "xlnx,afi-fpga";
+		config-afi = <4 0>, <5 0>, <6 0>, <7 0>, <8 0>, <9 0>, <10 0>, <11 0>, <14 0>;
+		resets = <&zynqmp_reset 116>, <&zynqmp_reset 117>, <&zynqmp_reset 118>, <&zynqmp_reset 119>;
+	};
+};

@@ -242,7 +242,8 @@ checks should use single layers, or Verilator on the generated Verilog.
 - [x] Generate Verilog for the complete model
 - [x] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
       ([results](qwen3-results.md#complete-chip))
-- [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
+- [x] Keep Linux out of the upper 2 GB of memory, with a limit at start-up instead of a device tree entry
+      ([results](qwen3-results.md#software-for-the-board)); not yet tried on a board
 - [x] Add the [control registers](qwen3-sizes.md#registers) the ARM processor uses to start the accelerator and read tokens
 - [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, 28% of the LUTs
 
@@ -252,10 +253,9 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 - [ ] Measure the real memory bandwidth through the four ports, first with a small test design
   - [x] Build the test design and its program, and check them in simulation (`make check-memory`)
-  - [ ] Keep Linux away from the upper 2 GB of memory
   - [ ] Run it on the board
-- [ ] Load the weights from the SD card and run the memory test
-- [ ] Compare generated tokens with the Python model
+- [ ] Follow the [board guide](board-setup.md): load the weights from the SD card, check them with the memory test
+- [ ] Compare generated tokens with the Python model (`./openllm check` on the board)
 - [ ] Measure speed at 0, 2,048 and 4,000 tokens of context
 
 **Done when** the output matches and speed is within 20% of the [estimates](qwen3-sizes.md#8-work-and-time-per-token), or the gap is explained.
@@ -269,7 +269,7 @@ Agreed on 2026-12-20, in this order:
    - [x] Python program in [`host/`](../host/): text to tokens and back, chat format with thinking mode, stop tokens, and
      the random choice among the 20 candidates
    - [x] The same program drives the simulated hardware (`make simulate`, `make simulate-chat`)
-   - [ ] Access to the real registers and memory on the board, and loading the model from the SD card
+   - [x] Access to the real registers and memory on the board, and loading the model from the SD card; not yet tried on a board
 2. [x] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
    then takes about 15 s instead of about 50 s, and [guessing](qwen3-results.md#guessing-in-the-software) raises
    generation from about 15 to 24 tokens/s on saved answers ([results](qwen3-results.md#four-positions-per-pass)).
