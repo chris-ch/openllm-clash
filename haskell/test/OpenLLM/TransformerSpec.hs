@@ -58,19 +58,19 @@ updatedContent (Write a mask v) = M.alter (Just . mergedBeat . fromMaybe 0) (P.f
   wide = toInteger (pack (map (\b -> if b == high then maxBound else 0 :: BitVector 8) (bv2v mask)))
   mergedBeat old = (toInteger v .&. wide) .|. (old .&. (2 P.^ (512 :: Int) - 1 - wide))
 
--- | Runs tokens one after the other. The candidates after each, and the number of busy cycles.
-modelRun :: Shape -> Bool -> M.IntMap Integer -> [Start] -> ([[(Int, Integer)]], Int)
+-- | Runs passes one after the other. The candidates of all lanes after each, and the number of busy cycles.
+modelRun :: Shape -> Bool -> M.IntMap Integer -> [Start] -> ([[[(Int, Integer)]]], Int)
 modelRun shape withStalls memory tokens = (P.map (P.snd . P.last) (pieces outputs), P.length (P.filter P.fst outputs))
  where
   -- Each run is a piece of busy cycles and the first cycle after it.
   pieces os = case L.dropWhile (not . P.fst) os of
     [] -> []
     os' -> let (piece, rest) = L.span P.fst os' in (piece P.++ P.take 1 rest) : pieces rest
-  outputs = P.map P.snd (P.takeWhile (not . P.fst) (sampleN (400000 * P.length tokens) (bundle (finished, bundle (active, found)))))
+  outputs = P.map P.snd (P.takeWhile (not . P.fst) (sampleN (1000000 * P.length tokens) (bundle (finished, bundle (active, found)))))
   (finished, active, found) = withClockResetEnable clockGen resetGen enableGen simulation
-  simulation :: HiddenClockResetEnable System => (Signal System Bool, Signal System Bool, Signal System [(Int, Integer)])
+  simulation :: HiddenClockResetEnable System => (Signal System Bool, Signal System Bool, Signal System [[(Int, Integer)]])
   simulation = ( (\l b s -> P.null l && not b && not s) <$> list <*> busy <*> started, busy
-               , P.map (\c -> (P.fromIntegral (token c), toInteger (logit c))) . catMaybes . toList <$> best )
+               , P.map (P.map (\c -> (P.fromIntegral (token c), toInteger (logit c))) . catMaybes . toList) . toList <$> best )
    where
     dram = register (Dram memory [] Nothing [] 1 withStalls) (nextDram <$> dram <*> burst <*> taken <*> writeRequest)
     (busy, best, Requests{burst = burst, taken = taken, writeRequest = writeRequest}) =
@@ -94,23 +94,30 @@ spec = parallel $ describe "Transformer" $ do
     P.map P.fst (rotary 5) `shouldBe` field "rotary_cos_position_5" table
     P.map P.snd (rotary 5) `shouldBe` field "rotary_sin_position_5" table
 
-  -- Random models and tokens. Candidates are only computed where wanted.
-  let comparison shape count stalls earlier wishes = do
+  -- Random models and tokens, in passes of the given sizes. Candidates are only computed where wanted.
+  let comparison shape count stalls earlier passes = do
         model <- generate (randomModel shape count)
         caches <- generate (vectorOf count (vectorOf (kvHeads shape) ((,) <$> vectorOf earlier (vectorOfSize 17) <*> vectorOf earlier (vectorOfSize 18)))) :: IO [Caches]
-        tokens <- generate (vectorOf (P.length wishes) (choose (0, vocabulary shape - 1)))
+        tokens <- generate (vectorOf (P.sum (P.map P.fst passes)) (choose (0, vocabulary shape - 1)))
         let memory = M.fromList (image shape model P.++ P.concat (P.zipWith (cacheImage shape) [0 ..] caches))
             results = P.drop 1 (P.map P.snd (P.scanl (\(c, _) t -> modelResult tables model c t) (caches, []) tokens))
-            starts = [Start (P.fromIntegral t) p w (P.fromIntegral count) | (t, p, w) <- P.zip3 tokens [P.fromIntegral earlier ..] wishes]
+            firsts = P.scanl (+) 0 (P.map P.fst passes)
+            starts = [ Start (L.foldr (\t v -> P.fromIntegral t +>> v) (repeat 0) (P.take n (P.drop from tokens))) (P.fromIntegral (n - 1))
+                             (P.fromIntegral (earlier + from)) w (P.fromIntegral count)
+                     | (from, (n, w)) <- P.zip firsts passes ]
             (found, cycles) = modelRun shape stalls memory starts
-        P.length found `shouldBe` P.length wishes
-        [f | (f, True) <- P.zip found wishes] `shouldBe` [r | (r, True) <- P.zip results wishes]
+        P.length found `shouldBe` P.length passes
+        [P.take n f | (f, (n, True)) <- P.zip found passes] `shouldBe` [P.take n (P.drop from results) | (from, (n, True)) <- P.zip firsts passes]
         P.putStrLn ("    " P.++ show cycles P.++ " cycles")
 
   it "generates from an empty cache with three layers, skipping the output of the first token" $
-    comparison (Shape 1 300) 3 False 0 [False, True, True]
-  it "generates with two KV heads across a block of scales, with a memory that stalls" $
-    comparison (Shape 2 100) 1 True 31 [True, True]
+    comparison (Shape 1 300) 3 False 0 [(1, False), (1, True)]
+  it "runs four positions in one pass, then one more" $
+    comparison (Shape 1 60) 2 False 0 [(4, True), (1, True)]
+  it "runs passes of three and two positions, skipping the output of the first pass" $
+    comparison (Shape 1 60) 1 True 3 [(3, False), (2, True)]
+  it "runs two KV heads and four positions across a block of scales, with a memory that stalls" $
+    comparison (Shape 2 40) 1 True 30 [(4, True)]
 
 vectorOfSize :: Int -> Gen ([Integer], Integer, Int)
 vectorOfSize size = quantised 11 <$> vectorOf 128 (choose (-(2 P.^ size), 2 P.^ size))

@@ -8,13 +8,13 @@ import Clash.Prelude
 import Data.Maybe (isJust)
 import OpenLLM.Board.Axi
 import OpenLLM.Board.MemoryPorts (Page, PortErrors(..))
-import OpenLLM.Board.RegisterMap (WordAddress, finishedBit, identification, startBit, version, wantedBit, wordAddress)
+import OpenLLM.Board.RegisterMap (WordAddress, extraBit, finishedBit, identification, startBit, version, wantedBit, wordAddress)
 import qualified OpenLLM.Board.RegisterMap as Map
-import OpenLLM.Candidates (Candidate(..))
+import OpenLLM.Candidates (Candidate(..), Token)
 import OpenLLM.Transformer.Layout (layerCount)
-import OpenLLM.Transformer.Transformer (Start(..))
+import OpenLLM.Transformer.Transformer (Candidates, Lane, Start(..))
 
-data Reading = Waiting | Taking | Finding | Choosing | Showing
+data Reading = Waiting | Taking | Finding | Narrowing | Choosing | Showing
   deriving (Generic, NFDataX, Show, Eq)
 
 registers
@@ -23,7 +23,7 @@ registers
   -> Signal dom Bool                        -- ^ the model is busy
   -> Signal dom Bool                        -- ^ the model takes a beat from memory
   -> Signal dom PortErrors
-  -> Signal dom (Vec 20 (Maybe Candidate))
+  -> Signal dom Candidates
   -> ( Signal dom LiteOut
      , Signal dom (Maybe Start)
      , Signal dom Page
@@ -38,14 +38,18 @@ registers bus busy taken errors best = (answer, start, image, finished)
   field picker initial from = r
    where r = register initial ((\w old -> case w of { Just (a, v) | a == wordAddress picker -> from v; _ -> old }) <$> written <*> r)
 
-  token' = field Map.Token 0 (unpack . truncateB) :: Signal dom (Unsigned 18)
+  tokens = register (repeat 0) ((\w old -> case w of
+    Just (a, v) | isToken a -> replace (laneOf a) (unpack (truncateB v)) old
+    _ -> old) <$> written <*> tokens) :: Signal dom (Vec 4 Token)
+  isToken a = slice d9 d2 a == slice d9 d2 (wordAddress Map.Tokens)
+  laneOf a = unpack (slice d1 d0 a) :: Lane
   position' = field Map.Position 0 (unpack . truncateB) :: Signal dom (Unsigned 13)
-  options = field Map.Options (fromIntegral layerCount, True) (\v -> (unpack (slice d12 d8 v), testBit v wantedBit)) :: Signal dom (Unsigned 5, Bool)
+  options = field Map.Options (fromIntegral layerCount, 0, True) (\v -> (unpack (slice d12 d8 v), unpack (truncateB (v `shiftR` extraBit)), testBit v wantedBit)) :: Signal dom (Unsigned 5, Lane, Bool)
   image = field Map.Image 0 (unpack . truncateB) :: Signal dom Page
 
   -- The model reports busy from the cycle after the start.
-  start = register Nothing ((\w a t p (n, c) -> case w of { Just (w', v) | w' == wordAddress Map.Control && testBit v startBit && not a -> Just (Start t p c n); _ -> Nothing })
-                            <$> written <*> active <*> token' <*> position' <*> options)
+  start = register Nothing ((\w a t p (n, e, c) -> case w of { Just (w', v) | w' == wordAddress Map.Control && testBit v startBit && not a -> Just (Start t e p c n); _ -> Nothing })
+                            <$> written <*> active <*> tokens <*> position' <*> options)
   active = register False ((\w a s b was -> (case w of { Just (w', v) -> w' == wordAddress Map.Control && testBit v startBit; _ -> False }) || (a && (isJust s || b || not was)))
                            <$> written <*> active <*> start <*> busy <*> begun)
   begun = register False ((\a b e -> a && (b || e)) <$> active <*> busy <*> begun)
@@ -65,26 +69,29 @@ registers bus busy taken errors best = (answer, start, image, finished)
   reading = register Waiting ((\b s -> case s of
     Waiting  -> if liteArvalid b then Taking else Waiting
     Taking   -> Finding
-    Finding  -> Choosing
+    Finding  -> Narrowing
+    Narrowing -> Choosing
     Choosing -> Showing
     Showing  -> if liteRready b then Waiting else Showing) <$> bus <*> reading)
   readAt = register 0 ((\b s a -> if s == Taking then slice d11 d2 (liteAraddr b) else a) <$> bus <*> reading <*> readAt) :: Signal dom WordAddress
-  candidate = register Nothing ((\a l -> l !! (unpack (slice d5 d1 a) :: Unsigned 5)) <$> readAt <*> (padded <$> best)) :: Signal dom (Maybe Candidate)
+  -- First the place in all lists, then the list. The first list starts at word 64.
+  fromEach = register (repeat Nothing) ((\a -> map (\l -> padded l !! (unpack (slice d5 d1 a) :: Unsigned 5))) <$> readAt <*> best)
+  candidate = register Nothing ((\a c -> c !! (unpack (slice d7 d6 a) - 1 :: Lane)) <$> readAt <*> fromEach) :: Signal dom (Maybe Candidate)
   padded :: Vec 20 (Maybe Candidate) -> Vec 32 (Maybe Candidate)
   padded l = l ++ repeat Nothing
-  plain = register 0 ((\a t p (n, c) i y (PortErrors r w) f k b -> if
+  plain = register 0 ((\a t p (n, e, c) i y (PortErrors r w) f k b -> if
     | a == wordAddress Map.Identification -> identification
     | a == wordAddress Map.Version        -> version
     | a == wordAddress Map.Status         -> 0 ++# pack w ++# pack r ++# pack f ++# pack y  -- in the order of the bits
-    | a == wordAddress Map.Token          -> zeroExtend (pack t)
+    | isToken a                           -> zeroExtend (pack (t !! laneOf a))
     | a == wordAddress Map.Position       -> zeroExtend (pack p)
-    | a == wordAddress Map.Options        -> 0 ++# pack n ++# (0 :: BitVector 7) ++# pack c
+    | a == wordAddress Map.Options        -> 0 ++# pack e ++# (0 :: BitVector 3) ++# pack n ++# (0 :: BitVector 7) ++# pack c
     | a == wordAddress Map.Image          -> zeroExtend (pack i)
     | a == wordAddress Map.Cycles         -> pack k
     | a == wordAddress Map.Beats          -> pack b
-    | otherwise -> 0) <$> readAt <*> token' <*> position' <*> options <*> image <*> active <*> errors <*> finished <*> cycles <*> beats) :: Signal dom (BitVector 32)
+    | otherwise -> 0) <$> readAt <*> tokens <*> position' <*> options <*> image <*> active <*> errors <*> finished <*> cycles <*> beats) :: Signal dom (BitVector 32)
   value = register 0 ((\s a v c old -> if s /= Choosing then old else
-    if slice d9 d6 a /= slice d9 d6 (wordAddress Map.Candidates) then v else case c of
+    if a < wordAddress Map.Candidates || a >= wordAddress Map.Candidates + 256 then v else case c of
       Nothing -> 0
       Just (Candidate t l) | testBit a 0 -> pack (resize l :: Signed 32)
                            | otherwise   -> 1 ++# (0 :: BitVector 13) ++# pack t) <$> reading <*> readAt <*> plain <*> candidate <*> value)

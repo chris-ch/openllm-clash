@@ -21,18 +21,19 @@ INT8 activations and KV cache, and an 8K context.
 
 ## How it works
 
-The model stays in the board's DRAM and is read once for every token. One shared engine multiplies it by the
-activations, 128 weights per clock cycle. Around it are an attention unit, a vector unit for RMSNorm, SiLU and the
-rotary encoding, and a converter to INT8. The ARM processor starts each token through a few registers and reads back
-the 20 best candidates for the next one.
+The model stays in the board's DRAM and is read once for up to four tokens at a time. One shared engine multiplies it
+by the activations, 128 weights per clock cycle. Around it are two attention units, a vector unit for RMSNorm, SiLU and
+the rotary encoding, and a converter to INT8. The ARM processor starts each pass through a few registers and reads back
+the 20 best candidates after each token.
 
 | | Complete chip | Share of the KR260 |
 | --- | --- | --- |
 | Clock | 250 MHz | |
-| LUTs | 32,398 | 28% |
-| DSPs | 190 | 15% |
-| Block RAM, UltraRAM | 24.5, 6 | 17%, 9% |
-| Estimated speed | 16.8 tokens/s with a short context | |
+| LUTs | 38,777 | 33% |
+| DSPs | 601 | 48% |
+| Block RAM, UltraRAM | 68.5, 12 | 48%, 19% |
+| Estimated speed, writing | 16.8 tokens/s with a short context | |
+| Estimated speed, reading a prompt | 1,000 tokens in 15 s | |
 
 | Document | Contents |
 | --- | --- |

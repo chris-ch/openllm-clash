@@ -18,8 +18,10 @@ interface = text 0 (Object
   , ("registers", Object [(snakeCase (show r), int (byteAddress r)) | r <- [minBound .. maxBound]])
   , ("bits", Object
       [ ("start", int startBit), ("busy", int busyBit), ("finished", int finishedBit), ("read_error", int readErrorBit)
-      , ("write_error", int writeErrorBit), ("wanted", int wantedBit), ("layers", int layersBit), ("valid", int validBit) ])
+      , ("write_error", int writeErrorBit), ("wanted", int wantedBit), ("layers", int layersBit), ("extra", int extraBit), ("valid", int validBit) ])
+  , ("positions", int positionCount)
   , ("candidates", int candidateCount)
+  , ("candidate_stride", int candidateStride)
   , ("layers", int layerCount)
   , ("context", int contextLength)
   , ("vocabulary", int (vocabulary qwen3))

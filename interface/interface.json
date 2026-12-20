@@ -1,12 +1,12 @@
 {
   "identification": 1330400333,
-  "version": 1,
+  "version": 2,
   "registers": {
     "identification": 0,
     "version": 4,
     "control": 8,
     "status": 12,
-    "token": 16,
+    "tokens": 64,
     "position": 20,
     "options": 24,
     "image": 28,
@@ -22,9 +22,12 @@
     "write_error": 3,
     "wanted": 0,
     "layers": 8,
+    "extra": 16,
     "valid": 31
   },
+  "positions": 4,
   "candidates": 20,
+  "candidate_stride": 256,
   "layers": 28,
   "context": 8192,
   "vocabulary": 151936,

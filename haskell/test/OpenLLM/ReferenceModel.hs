@@ -115,7 +115,7 @@ cacheImage shape number caches = concat
         vectors at ss scalesAt =
           zip [at + block * 16384 ..] (concat [beats 8 v | (v, _, _) <- ss])
           ++ zip [scalesAt + block * 256 ..] (beats 16 [m .|. ((fromIntegral e .&. 31) `shiftL` 11) | (_, m, e) <- ss]) ]
-  ++ concat [ zip [rotaryAt + 4 * p ..] (beats 16 (concat [[c, s] | (c, s) <- rotary p])) | p <- [0 .. earlierPositions caches + 4] ]
+  ++ concat [ zip [rotaryAt + 4 * p ..] (beats 16 (concat [[c, s] | (c, s) <- rotary p])) | p <- [0 .. earlierPositions caches + 8] ]
 
 -- | Random weights with exponents that keep all values at realistic sizes.
 randomModel :: Shape -> Int -> Gen Model

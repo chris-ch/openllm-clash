@@ -1,14 +1,18 @@
 """Compare the candidates of the chip with those of the Python model, for `make check-model`.
 
-Runs twice at the same time: with a steady memory, and with one that pauses and answers late at random. The expected
-candidates come from python/expected_tokens.py.
+Runs twice at the same time: with a steady memory and four positions in each pass, and with a memory that pauses and
+answers late at random and passes of all sizes. The expected candidates come from python/expected_tokens.py.
 """
+import itertools
 import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from chip import ROOT, Candidate, Chip, SimulatedRegisters
+
+# Number of positions, and whether the candidates are wanted. Repeated until the end.
+STEADY, MIXED = ((4, True),), ((1, False), (3, True), (2, True), (1, True))
 
 EXPECTED = ROOT / "temp" / "model" / "expected.json"
 
@@ -19,14 +23,20 @@ def wrong_candidates(expected, random):
     registers = SimulatedRegisters(random)
     try:
         chip = Chip(registers, expected["layers"])
-        for position, (token, best) in enumerate(expected["steps"]):
+        position, steps = 0, expected["steps"]
+        for size, wanted in itertools.cycle(MIXED if random else STEADY):
+            now = steps[position:position + size]
+            if not now:
+                break
             began = time.monotonic()
-            found = chip.candidates(token, position, wanted=bool(best))
-            best = [Candidate(*pair) for pair in best]
-            different = sum(a != b for a, b in zip(found, best)) + abs(len(found) - len(best))
-            checked, wrong = checked + len(best), wrong + different
-            print(f"{name}: position {position}, token {token}: {chip.cycles} cycles, simulated in "
-                  f"{time.monotonic() - began:.0f} s" + (f", {different} of {len(best)} candidates wrong" if best else ""), flush=True)
+            found = chip.candidates([token for token, _ in now], position, wanted)
+            best = [[Candidate(*pair) for pair in pairs] if wanted else [] for _, pairs in now]
+            different = sum(a != b for pair in zip(found, best, strict=True) for a, b in itertools.zip_longest(*pair))
+            count = sum(map(len, best))
+            checked, wrong = checked + count, wrong + different
+            print(f"{name}: {len(now)} tokens from position {position}: {chip.cycles} cycles, simulated in "
+                  f"{time.monotonic() - began:.0f} s" + (f", {different} of {count} candidates wrong" if wanted else ""), flush=True)
+            position += len(now)
     finally:
         registers.close()
     return checked, wrong

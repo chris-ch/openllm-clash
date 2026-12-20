@@ -464,7 +464,7 @@ output projection, and keeps the 20 best candidates for the next token.
 
 2026-12-20, phase 5. The model with its four memory ports and control registers (`OpenLLM.Board`), connected to the ARM
 processor. Built up to the bitstream for the KR260 (`make bitstream`, about 10 minutes).
-Figures of the build with the registers defined in `OpenLLM.Board.RegisterMap`.
+Figures for one position per pass; since then the chip handles [four](#four-positions-per-pass).
 
 | | Complete chip | Share of the KR260 |
 | - | ------------- | ------------------ |
@@ -513,8 +513,37 @@ anything on a real board. Access to the real registers and memory is still missi
 
 ### Four positions per pass
 
-2026-12-20. First check of step 2 of the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip): does it fit, and
-is it fast enough? The answer is yes. So far only the engine is built; the rest of this section is design and estimate.
+2026-12-20, step 2 of the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip). One pass over the weights now
+serves up to four tokens. The hardware is complete; guessing tokens in software is still missing.
+
+| Complete chip | One position | Four positions | Share of the KR260 |
+| - | ---------- | -------------- | ----- |
+| Slack at 250 MHz; 240 MHz needed | 0.078 ns | 0.085 ns | |
+| LUTs | 32,398 | 38,777 | 33% |
+| Registers | 35,859 | 48,644 | 21% |
+| DSPs | 190 | 601 | 48% |
+| Block RAMs, UltraRAMs | 24.5, 6 | 68.5, 12 | 48%, 19% |
+| Cycles of a pass with output, almost empty context | 14.87 million | 16.38 million | |
+
+- **Same results:** the complete Qwen3-1.7B in simulated hardware gives the candidates of the Python model after every
+  position, in passes of 1, 2, 3 and 4 tokens: 280 checked, 0 wrong (`make check-model`).
+- **Small random models** match the reference in plain integers in all pass sizes, across a block of 32 positions, and with a
+  memory that stalls. All 38 tests pass.
+- **Clock of the model alone:** 284 MHz. The longest path goes from the vector memories into the multipliers.
+
+Speed at 250 MHz, calculated from these cycles. "With guessing" means passes of 4 positions that yield 1.59 tokens each on
+average, from the [replay of thinking answers](#guessing-by-lookup).
+
+| | One position per pass | Four positions per pass |
+| - | --------------------- | ----------------------- |
+| Prompt of 1,000 tokens | 51 s | 15 s |
+| Prompt of 4,000 tokens | 3.8 min | 1.2 min |
+| Prompt of 8,000 tokens | 8.5 min | 2.8 min |
+| Writing, empty context | 16.8 tokens/s | 24 tokens/s, with guessing |
+| Writing, 2,048 tokens in context | 14.9 tokens/s | 20 tokens/s, with guessing |
+| Writing, 8,192 tokens in context | 11.1 tokens/s | 13 tokens/s, with guessing |
+
+The long contexts are slower than first estimated (2.2 minutes for 8,000 tokens), because K and V are read twice.
 
 **Two products per DSP.** Two token positions multiply the same weight, and two query heads multiply the same K element. So
 one DSP slice can do both products at once: `(second * 2^18 + first) * weight`. The adder trees add both as one number and
@@ -536,34 +565,16 @@ Each block placed and routed alone for the KR260, at 300 MHz:
   each product (`use_dsp`) solves it.
 - **Two cycles later:** the sums appear 13 cycles after the last beat of a row instead of 11. That does not limit the speed.
 
-**Plan for the rest:**
+**The rest of the design:**
 
 - **Attention in two rounds.** Two attention units serve positions 1 and 2, then K and V are read again for positions 3 and 4.
   That takes as long as reading once at half speed, and needs no extra memory for running sums. With one or two
   positions there is only one round.
-- **Everything else takes turns:** vector unit, INT8 converter and output scaling serve one position after the other. Their
-  memories become deeper, not wider.
+- **The vector unit and the INT8 converter take turns:** they serve one position after the other. Their memories became
+  deeper, not wider.
+- **Up times SiLU(gate)** first goes back to the wide memory, because the INT8 converter needs all of one vector at a time.
+  That costs about 0.2 ms per position.
 - **A list of 20 candidates for each position,** because checking guessed tokens needs all of them.
-
-| | Estimate for the complete chip with four positions | Share of the KR260 |
-| - | ----------------------------------- | ----- |
-| LUTs | 40,000 | 34% |
-| DSPs | 600 | 48% |
-| Block RAMs, UltraRAMs | 70, 10 | 49%, 16% |
-
-Speed at 250 MHz, calculated from the measured cycles. "Guessing" means passes of 4 positions with 1.59 tokens each on
-average, from the [replay of thinking answers](#guessing-by-lookup).
-
-| | One position per pass | Four positions per pass |
-| - | --------------------- | ----------------------- |
-| Prompt of 1,000 tokens | 51 s | 15 s |
-| Prompt of 4,000 tokens | 3.8 min | 1.2 min |
-| Prompt of 8,000 tokens | 8.5 min | 2.8 min |
-| Writing, empty context | 16.8 tokens/s | 24 tokens/s, with guessing |
-| Writing, 2,048 tokens in context | 14.9 tokens/s | 20 tokens/s, with guessing |
-| Writing, 8,192 tokens in context | 11.1 tokens/s | 13 tokens/s, with guessing |
-
-The long contexts are slower than first estimated (2.2 minutes for 8,000 tokens), because K and V are read twice.
 
 ## Device choice and use of block RAM
 

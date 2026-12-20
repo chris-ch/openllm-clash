@@ -1,5 +1,5 @@
 """Generates tokens with the chip and remembers what its K and V cache contains."""
-from chip import INTERFACE
+from chip import INTERFACE, PASS
 
 
 class Conversation:
@@ -18,9 +18,9 @@ class Conversation:
         while same < min(len(self.cached), len(prompt) - 1) and self.cached[same] == prompt[same]:
             same += 1
         del self.cached[same:]
-        for position in range(same, len(prompt)):
+        for position in range(same, len(prompt), PASS):
             progress(position - same, len(prompt) - same)
-            candidates = self.step(prompt[position], wanted=position == len(prompt) - 1)
+            candidates = self.step(prompt[position:position + PASS], wanted=position + PASS >= len(prompt))
         progress(len(prompt) - same, len(prompt) - same)
         count = 0
         while limit is None or count < limit:
@@ -31,9 +31,10 @@ class Conversation:
             count += 1
             if count == limit or len(self.cached) == self.context:
                 return
-            candidates = self.step(token)
+            candidates = self.step([token])
 
-    def step(self, token, wanted=True):
-        candidates = self.chip.candidates(token, len(self.cached), wanted)
-        self.cached.append(token)
-        return candidates
+    def step(self, tokens, wanted=True):
+        """Candidates after the last one of up to four tokens."""
+        candidates = self.chip.candidates(tokens, len(self.cached), wanted)
+        self.cached += tokens
+        return candidates[-1]

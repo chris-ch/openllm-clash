@@ -146,27 +146,29 @@ spec = describe "Board" $ do
 
   describe "registers" $ do
     it "start the model once, report its end and return the candidates" $ do
-      let list = P.foldr (\i v -> Just (Candidate (P.fromIntegral (1000 + 7 * i)) (P.fromIntegral (500 - 100 * i))) +>> v) (repeat Nothing) [0 .. 18 :: Int]
-          script = [ Writing 0x10 151644, Writing 0x14 4097, Writing 0x18 0x1C01, Writing 0x1C 0x812345, Reading 0x10, Reading 0x14, Reading 0x18, Reading 0x1C
+      let list from = P.foldr (\i v -> Just (Candidate (P.fromIntegral (from + 7 * i)) (P.fromIntegral (500 - 100 * i))) +>> v) (repeat Nothing) [0 .. 18 :: Int]
+          script = P.zipWith Writing [0x40, 0x44 ..] [151644, 5, 6, 151935] P.++
+                   [ Writing 0x14 4097, Writing 0x18 0x21C01, Writing 0x1C 0x812345, Reading 0x40, Reading 0x14, Reading 0x18, Reading 0x1C
                    , Reading 0x0C, Writing 0x08 1, Reading 0x0C, Writing 0x08 1, Pause 300, Reading 0x0C, Reading 0x20, Reading 0x24
-                   , Writing 0x0C 2, Reading 0x0C, Reading 0x00, Reading 0x04, Reading 0x3C ] P.++ P.map Reading [0x100, 0x104 .. 0x19C]
-          (values, starts, images) = busResults list script
-          candidateWords = P.concat [[0x80000000 + 1000 + 7 * i, P.fromInteger ((500 - 100 * toInteger i) `mod` 2 P.^ (32 :: Int))] | i <- [0 .. 18]] P.++ [0, 0]
-      starts `shouldBe` [Start 151644 4097 True 28]
+                   , Writing 0x0C 2, Reading 0x0C, Reading 0x00, Reading 0x04, Reading 0x3C, Reading 0x44, Reading 0x4C ]
+                   P.++ P.map Reading (P.concat [[from, from + 4 .. from + 0x9C] | from <- [0x100, 0x200 .. 0x400]])
+          (values, starts, images) = busResults (map (list . (1000 *)) (1 :> 2 :> 3 :> 4 :> Nil)) script
+          candidateWords from = P.concat [[0x80000000 + 1000 * from + 7 * i, P.fromInteger ((500 - 100 * toInteger i) `mod` 2 P.^ (32 :: Int))] | i <- [0 .. 18]] P.++ [0, 0]
+      starts `shouldBe` [Start (151644 :> 5 :> 6 :> 151935 :> Nil) 2 4097 True 28]
       L.nub images `shouldBe` [0, 0x812345]
-      P.take 10 values `shouldBe` [151644, 4097, 0x1C01, 0x812345, 0, 1, 2, P.last (P.take 8 values), 50, 0]
+      P.take 10 values `shouldBe` [151644, 4097, 0x21C01, 0x812345, 0, 1, 2, P.last (P.take 8 values), 50, 0]
       (values P.!! 7) `shouldSatisfy` (\c -> c >= 200 && c <= 203)
-      P.drop 10 values `shouldBe` [0x4F4C4C4D, 1, 0] P.++ candidateWords
+      P.drop 10 values `shouldBe` [0x4F4C4C4D, 2, 0, 5, 151935] P.++ P.concatMap candidateWords [1 .. 4]
 
 data Action = Writing (BitVector 12) (BitVector 32) | Reading (BitVector 12) | Pause Int
   deriving (Generic, NFDataX, Show)
 
 -- | Runs the script on the bus with a model that is busy for 200 cycles and takes 50 beats. The values read, the
 -- starts and the image addresses seen.
-busResults :: Vec 20 (Maybe Candidate) -> [Action] -> ([BitVector 32], [Start], [Page])
+busResults :: Candidates -> [Action] -> ([BitVector 32], [Start], [Page])
 busResults list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- rows], [i | (_, _, i) <- rows])
  where
-  rows = sampleN 3000 (withClockResetEnable @System clockGen resetGen enableGen simulation)
+  rows = sampleN 8000 (withClockResetEnable @System clockGen resetGen enableGen simulation)
   simulation :: HiddenClockResetEnable System => Signal System (Maybe (BitVector 32), Maybe Start, Page)
   simulation = bundle (got, start, image)
    where

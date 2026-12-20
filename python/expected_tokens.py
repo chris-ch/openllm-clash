@@ -2,8 +2,7 @@
 
     uv run python expected_tokens.py --prompt "The capital of France is" --new 3
 
-For each position: the token, and the 20 best candidates with their logits, or none for the prompt before its last
-token. New tokens are always the best candidate.
+For each position: the token, and the 20 best candidates with their logits. New tokens are always the best candidate.
 """
 import argparse
 import json
@@ -38,9 +37,8 @@ def main():
     for position in range(prompt + args.new - 1):
         logits = model.logits(model.hidden(torch.tensor([tokens[position]]), cache))[0].tolist()
         best = sorted(range(len(logits)), key=lambda t: (-logits[t], t))[:20]
-        wanted = position >= prompt - 1
-        steps.append((tokens[position], [(t, logits[t]) for t in best if wanted]))
-        if wanted:
+        steps.append((tokens[position], [(t, logits[t]) for t in best]))
+        if position >= prompt - 1:
             tokens.append(best[0])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(dict(layers=args.layers, steps=steps)))

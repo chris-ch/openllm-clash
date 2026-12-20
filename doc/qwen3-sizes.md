@@ -205,17 +205,17 @@ The processor controls the accelerator through 32-bit registers at physical addr
 | Offset | Register | Content |
 | ------ | -------- | ------- |
 | `0x000` | Identification | `0x4F4C4C4D`, "OLLM" |
-| `0x004` | Version | 1 |
-| `0x008` | Control | Write 1 to start a token; ignored while busy |
+| `0x004` | Version | 2 |
+| `0x008` | Control | Write 1 to start a pass; ignored while busy |
 | `0x00C` | Status | Bit 0 busy, 1 finished, 2 read error, 3 write error; write 2 to clear "finished" |
-| `0x010` | Token | 0 to 151,935 |
-| `0x014` | Position | 0 to 8,191 |
-| `0x018` | Options | Bit 0: compute the candidates; bits 12 to 8: number of layers, 28 |
+| `0x014` | Position | Of the first token, 0 to 8,191; the others follow |
+| `0x018` | Options | Bit 0: compute the candidates; bits 12 to 8: number of layers, 28; bits 17 to 16: number of tokens after the first one |
 | `0x01C` | Image | Physical address of the model image, divided by 4,096; change it only when not busy |
-| `0x020` | Cycles | Clock cycles of the last token |
-| `0x024` | Beats | Beats of 64 bytes read for the last token |
-| `0x100` + 8 *i* | Candidate *i* | Bit 31 valid, bits 17 to 0 token; best first, *i* from 0 to 19 |
-| `0x104` + 8 *i* | Its logit | Signed, 8 fraction bits |
+| `0x020` | Cycles | Clock cycles of the last pass |
+| `0x024` | Beats | Beats of 64 bytes read for the last pass |
+| `0x040` + 4 *p* | Token *p* | 0 to 151,935; *p* from 0 to 3 |
+| `0x100` + 256 *p* + 8 *i* | Candidate *i* after token *p* | Bit 31 valid, bits 17 to 0 token; best first, *i* from 0 to 19 |
+| `0x104` + 256 *p* + 8 *i* | Its logit | Signed, 8 fraction bits |
 
 The interrupt to the processor is the "finished" bit. Only a reset clears the error bits.
 
@@ -224,6 +224,9 @@ layout, to [`interface/interface.json`](../interface/interface.json), which the 
 file is out of date.
 
 ## 6. On-chip buffers
+
+For one position per pass. With four, there are four of each, except for group scales, FIFOs and exponents, and two of the
+attention scores and V accumulators, because attention takes two rounds.
 
 | Buffer | Elements × bits | Total bits |
 | ------ | --------------- | ---------- |
@@ -349,21 +352,18 @@ Upper limits with an empty context, at 80% efficiency, if the port width and eng
 
 ## 9. FPGA resources
 
-Rough estimates for the KR260 (XCK26), one position per pass, excluding the AXI adapter. The memory
+Measured for the KR260 (XCK26), with four positions per pass. The memory
 controller and the host processor are hard blocks outside the programmable logic.
-Phase 2 replaces them with synthesis results: so far the rows marked **measured**.
 
-| Block | LUTs | DSPs | BRAM36 |
-| ----- | ---- | ---- | ------ |
-| Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers (**measured**) | 29,125 | 190 | 17 |
-| FIFOs, memory ports, registers for the ARM processor | 15,000 | 0 | 16 |
-| **Total** | **44,100** | **190** | **33** |
-| Available | 117,120 | 1,248 | 144 |
-| Share | 38% | 15% | 23% |
+| Block | LUTs | DSPs | BRAM36 | UltraRAM |
+| ----- | ---- | ---- | ------ | -------- |
+| Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers | 36,431 | 601 | 68 | 12 |
+| **Complete chip**, with memory ports and registers | **38,777** | **601** | **68.5** | **12** |
+| Available | 117,120 | 1,248 | 144 | 64 |
+| Share | 33% | 48% | 48% | 19% |
 
-There are also 64 UltraRAM blocks (288 Kb each), of which the model uses 6. The
-blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). LUTs are the tightest resource: the published
-design uses 78,000 of them (67%). With the engine's multipliers in DSP slices, the model needs only 19,640 LUTs and 318 DSPs.
+The blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). For comparison: the published design
+uses 78,000 LUTs (67%).
 
 ## 10. Test configuration
 
