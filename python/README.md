@@ -10,8 +10,8 @@ make setup                     # install the packages and download the original 
 make calibration               # calibration text, once
 make quantize                  # writes data/quantized/gptq-32
 
-make chat                      # talk to the 4-bit model
-make chat LLM=w4a8             # 4-bit weights with INT8 activations and KV cache
+make chat                      # talk to our model: 4-bit weights, INT8 activations and KV cache
+make chat LLM=gptq-32          # 4-bit weights only
 make chat LLM=original         # talk to the original
 make perplexity                # under a minute
 make thinking                  # GSM8K and MATH-500 problems, about 45 minutes

@@ -12,7 +12,7 @@ IMAGE     := openllm-haskell:local
 FLAGS := $(if $(filter model-260k,$(MODEL)),-f model-260k,-f $(MODEL) -f -model-260k)
 
 # Qwen3 model (Python, on the host GPU)
-LLM      ?= gptq-32
+LLM      ?= w4a8
 GROUP    ?= 32
 PER_SET  ?= 20
 REVISION := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
@@ -79,8 +79,8 @@ quantize: ## Make the 4-bit model gptq-GROUP, about 3 minutes (GROUP=)
 sweep-weights: ## Compare plain 4-bit rounding at several group sizes
 	$(PYTHON) python/sweep_weights.py $(ARGS)
 
-sweep-scales: ## Compare 8-bit encodings of the group scales (LLM=)
-	$(PYTHON) python/sweep_scales.py --model $(LLM_DIR) $(ARGS)
+sweep-scales: ## Compare 8-bit encodings of the group scales (GROUP=)
+	$(PYTHON) python/sweep_scales.py --model data/quantized/gptq-$(GROUP) $(ARGS)
 
 sweep-int8: ## Compare INT8 formats for activations and KV cache
 	$(PYTHON) python/sweep_int8.py
