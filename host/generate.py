@@ -1,0 +1,94 @@
+"""Let the chip write text.
+
+    uv run python generate.py "The capital of France is" --new 10     continue a text
+    uv run python generate.py --chat "What is 2 + 2?"                 one question, with thinking
+    uv run python generate.py --chat                                  a conversation; /new starts again, Ctrl-D quits
+
+The chip is simulated for now (tools/simulator.sh), at about 30 seconds per token.
+"""
+import argparse
+import sys
+import time
+
+from chip import INTERFACE, Chip, ChipError, SimulatedRegisters
+from conversation import Conversation
+from sampler import Sampler
+from text import Text
+
+CLOCK = 250e6  # of the real chip
+
+
+def note(text, end="\n"):
+    print(text, end=end, file=sys.stderr, flush=True)
+
+
+def progress(done, total):
+    note(f"\rreading the prompt: {done} of {total} tokens", end="\n" if done == total else "")
+
+
+def written(conversation, text, prompt, limit, start=""):
+    """Print the answer while it is generated, after the text it continues, and return it."""
+    began, stream, answer, cycles = time.monotonic(), text.stream(), "", []
+    for token in conversation.answer(prompt, limit, progress):
+        cycles.append(conversation.chip.cycles)
+        piece = stream(token)
+        answer += piece
+        print(start + piece, end="", flush=True)
+        start = ""
+    print(start, flush=True)
+    if cycles:
+        note(f"[{len(cycles)} tokens in {time.monotonic() - began:.0f} s here; the chip itself at 250 MHz: "
+             f"{len(cycles) * CLOCK / sum(cycles):.1f} tokens/s]")
+    return answer
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("prompt", nargs="?")
+    parser.add_argument("--chat", action="store_true", help="use the chat format")
+    parser.add_argument("--no-think", action="store_true", help="chat without thinking")
+    parser.add_argument("--new", type=int, help="most tokens to write; default: until the model stops")
+    parser.add_argument("--temperature", type=float, help="0 always takes the best candidate (default: 0.6, or 0.7 without thinking)")
+    parser.add_argument("--top-p", type=float, help="default: 0.95, or 0.8 without thinking")
+    parser.add_argument("--seed", type=int, help="repeat the same random choices")
+    parser.add_argument("--layers", type=int, default=INTERFACE["layers"], help="fewer are faster, but the text is nonsense")
+    args = parser.parse_args()
+    if not (args.prompt or args.chat):
+        parser.error("give a prompt, or --chat for a conversation")
+    if args.temperature is None:
+        args.temperature = 0.7 if args.no_think else 0.6
+    if args.top_p is None:
+        args.top_p = 0.8 if args.no_think else 0.95
+
+    text = Text()
+    registers = SimulatedRegisters()
+    try:
+        chip = Chip(registers, args.layers)
+        conversation = Conversation(chip, Sampler(args.temperature, args.top_p, args.seed), text.stop_tokens)
+        if not args.chat:
+            written(conversation, text, text.tokens(args.prompt), args.new, start=args.prompt)
+            return
+        messages, question = [], args.prompt
+        while True:
+            if question is None:
+                question = input("\nyou> ").strip()
+            if question == "/new":
+                messages = []
+            elif question:
+                messages.append(dict(role="user", content=question))
+                answer = written(conversation, text, text.chat(messages, not args.no_think), args.new)
+                # Qwen3 expects earlier thinking to be left out of the history.
+                messages.append(dict(role="assistant", content=answer.split("</think>")[-1].strip()))
+            question = None
+            if args.prompt:
+                return
+    except (EOFError, KeyboardInterrupt):
+        print()
+    except (ChipError, ValueError) as error:
+        sys.exit(f"error: {error}")
+    finally:
+        registers.close()
+
+
+if __name__ == "__main__":
+    main()

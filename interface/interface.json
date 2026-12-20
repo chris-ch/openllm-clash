@@ -1,0 +1,56 @@
+{
+  "identification": 1330400333,
+  "version": 1,
+  "registers": {
+    "identification": 0,
+    "version": 4,
+    "control": 8,
+    "status": 12,
+    "token": 16,
+    "position": 20,
+    "options": 24,
+    "image": 28,
+    "cycles": 32,
+    "beats": 36,
+    "candidates": 256
+  },
+  "bits": {
+    "start": 0,
+    "busy": 0,
+    "finished": 1,
+    "read_error": 2,
+    "write_error": 3,
+    "wanted": 0,
+    "layers": 8,
+    "valid": 31
+  },
+  "candidates": 20,
+  "layers": 28,
+  "context": 8192,
+  "vocabulary": 151936,
+  "layout": {
+    "header": 0,
+    "embedding": 4096,
+    "final_norm": 165310464,
+    "rotary": 165318656,
+    "layers": 167415808,
+    "layer_stride": 26759168,
+    "keys": 916672512,
+    "values": 1151553536,
+    "key_scales": 1386434560,
+    "value_scales": 1390104576,
+    "end": 1393774592
+  },
+  "layer": {
+    "attention_norm": 0,
+    "head_norms": 4464640,
+    "feed_norm": 6696960,
+    "query": 8192,
+    "key": 2236416,
+    "value": 3350528,
+    "output": 4468736,
+    "gate": 6705152,
+    "down": 13389824,
+    "up": 20074496
+  }
+}

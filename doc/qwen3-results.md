@@ -32,6 +32,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Use the AMD Kria KR260 instead of the KV260 | Same FPGA and memory, but in stock; see [change to the KR260](#change-to-the-kr260) |
 | 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
 | 2026-12-20 | ARM software first, then four positions per pass, then the generation loop in hardware | The software is needed to test the board; sharing reads brings the speed; see the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip) |
+| 2026-12-20 | Hardware and its interface in Haskell, software for the ARM processor in Python, simulation in C++ | Each language where it fits best; the registers and the memory layout are defined only once, in Haskell |
 | 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
@@ -462,19 +463,21 @@ output projection, and keeps the 20 best candidates for the next token.
 
 2026-12-20, phase 5. The model with its four memory ports and control registers (`OpenLLM.Board`), connected to the ARM
 processor. Built up to the bitstream for the KR260 (`make bitstream`, about 10 minutes).
-Figures of the build after the Llama 2 design was removed.
+Figures of the build with the registers defined in `OpenLLM.Board.RegisterMap`.
 
 | | Complete chip | Share of the KR260 |
 | - | ------------- | ------------------ |
-| Clock | 250 MHz met, with 0.145 ns to spare | Needed: 240 MHz |
-| LUTs | 33,083 | 28% |
-| Registers | 36,934 | 16% |
+| Clock | 250 MHz met, with 0.078 ns to spare | Needed: 240 MHz |
+| LUTs | 32,398 | 28% |
+| Registers | 35,859 | 15% |
 | DSPs | 190 | 15% |
-| Memory | 17 block RAMs, 6 UltraRAMs | 12%, 9% |
+| Memory | 24.5 block RAMs, 6 UltraRAMs | 17%, 9% |
 
 - **Same answers:** the complete model in simulated hardware, now controlled only through its registers and reading
   through the four ports, gives the same 20 candidates as the Python model (`make check-model`). It runs twice: with a
   steady memory, and with one that pauses and answers late at random. 40 candidates each, 0 wrong.
+- **Block RAM varies between builds:** 17 in the build before, with 33,083 LUTs. Vivado puts one buffer of 64 × 512 bits
+  either in 7.5 block RAMs or in about 600 LUTs.
 - **Little time lost:** 14.87 million cycles per token with output, against 14.85 with a simplified memory. At 250 MHz
   that is 59 ms, or 16.8 tokens/s. A prompt token takes 12.27 million cycles, 49 ms.
 - **Slow memory:** with the random pauses a token takes 19.8 million cycles, 12.6 tokens/s. That is a stress test, not a
@@ -485,7 +488,27 @@ Figures of the build after the Llama 2 design was removed.
   while busy) each made a test fail.
 
 Not checked: anything on a real board. That includes the real delay and bandwidth of the memory, whether HP1 and HP2
-hinder each other, and Linux leaving the upper 2 GB free. Still missing: the host software.
+hinder each other, and Linux leaving the upper 2 GB free.
+
+### Software that drives the chip
+
+2026-12-20, phase 4a. A Python program ([`host/`](../host/)) that uses the chip only through its registers, as on the board.
+For now the registers are those of the simulated hardware.
+
+- **Same text:** with the complete model, "The capital of France is" continues with " Paris. The population of Paris is ",
+  as in the Python model (`make simulate NEW=8 ARGS="--temperature 0"`).
+- **Chat with thinking:** "What is 2 + 2?" starts with "<think> Okay, the user is asking". Cut off after 8 tokens, because
+  the simulation needs about 30 seconds per token, and more when two run at once.
+- **Same candidates:** `make check-model` now uses this program too. 160 candidates, 0 wrong, with a steady and with a
+  randomly pausing memory. One changed number in the expected values is reported as an error.
+- **Text conversion and chat format** match Hugging Face's `transformers` on all samples, in several languages
+  (`make test-host`, 33 tests).
+- **Earlier tokens are reused:** in a conversation only the new part of the text goes through the chip. Earlier thinking is
+  left out, as Qwen3 expects, so the last answer runs again without it.
+- **Interface file:** the model image made from it is identical to the one before.
+
+Not checked: a long answer up to its stop token on simulated hardware (covered by tests with an imitated chip), and
+anything on a real board. Access to the real registers and memory is still missing.
 
 ## Device choice and use of block RAM
 

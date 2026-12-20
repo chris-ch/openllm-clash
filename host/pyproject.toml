@@ -1,0 +1,21 @@
+[project]
+name = "openllm-host"
+version = "0.1.0"
+description = "The software side of the accelerator: text in, text out"
+requires-python = ">=3.10"
+dependencies = [
+    "jinja2",
+    "tokenizers>=0.21",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "transformers>=4.51",  # only its tokenizer, as the reference
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

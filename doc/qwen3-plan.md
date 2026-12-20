@@ -220,8 +220,8 @@ current 260K reference values assume 32-bit activations, so they must be regener
 4a. Host software
 
 - [x] Converter from the quantised model to the DRAM image, including the RoPE reordering (`make image-model`)
-- [ ] Tokenizer, checked against the Hugging Face tokenizer on a mixed-language sample
-- [ ] Chat template, stop tokens, and a clean stop at 8,192 tokens
+- [x] Tokenizer, checked against the Hugging Face tokenizer on a mixed-language sample (`make test-host`)
+- [x] Chat template, stop tokens, and a clean stop at 8,192 tokens ([results](qwen3-results.md#software-that-drives-the-chip))
 
 4b. Hardware
 
@@ -262,9 +262,12 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 Agreed on 2026-12-20, in this order:
 
-1. [ ] **Simple software for the ARM processor**, needed for phase 6: load the model, convert text to tokens and back,
-   chat format with thinking mode, stop tokens, and the random choice among the 20 candidates. It is also the reference
-   for step 3.
+1. [ ] **Simple software for the ARM processor**, needed for phase 6. It is also the reference for step 3.
+   - [x] One definition of the registers and the memory layout, in Haskell, exported for the software (`make interface`)
+   - [x] Python program in [`host/`](../host/): text to tokens and back, chat format with thinking mode, stop tokens, and
+     the random choice among the 20 candidates
+   - [x] The same program drives the simulated hardware (`make simulate`, `make simulate-chat`)
+   - [ ] Access to the real registers and memory on the board, and loading the model from the SD card
 2. [ ] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
    then takes about 14 s instead of about 50 s, and [guessing by lookup](qwen3-results.md#guessing-by-lookup) can raise
    generation to about 25 tokens/s. First check that it fits and still reaches 240 MHz.

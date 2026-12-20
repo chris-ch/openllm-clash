@@ -1,9 +1,9 @@
 -- | Where everything is in DRAM (doc/qwen3-sizes.md, sections 4 and 5). All addresses count beats of 64 bytes.
 module OpenLLM.Transformer.Layout
-  ( Shape(..), qwen3, modelSize, feedSize
+  ( Shape(..), qwen3, layerCount, contextLength, modelSize, feedSize
   , Address, Matrix(..), Part(..), layerMatrices, rows, columns, scaleBeats, dataBeats, matrixBeats
   , offset, layerStride, normBeats
-  , headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt
+  , headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt, imageEnd
   ) where
 
 import Clash.Prelude
@@ -17,6 +17,11 @@ data Shape = Shape
 
 qwen3 :: Shape
 qwen3 = Shape 8 151936
+
+-- | Of Qwen3-1.7B. The hardware is told the number of layers for each token.
+layerCount, contextLength :: Int
+layerCount = 28
+contextLength = 8192
 
 modelSize, feedSize :: Shape -> Int
 modelSize s = 256 * kvHeads s
@@ -89,7 +94,7 @@ aligned n = (n + 63) `div` 64 * 64
 layerStride :: Shape -> Int
 layerStride s = offset s (Weights Up) + aligned (matrixBeats s Up)
 
-headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt :: Int
+headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt, imageEnd :: Int
 headerAt      = 0  -- its first byte is the exponent of the embedding
 embeddingAt   = 0x00001000 `div` 64
 finalNormAt   = 0x09DA7000 `div` 64
@@ -99,3 +104,4 @@ keysAt        = 0x36A35000 `div` 64
 valuesAt      = 0x44A35000 `div` 64
 keyScalesAt   = 0x52A35000 `div` 64
 valueScalesAt = 0x52DB5000 `div` 64
+imageEnd      = 0x53135000 `div` 64

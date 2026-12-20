@@ -2,20 +2,21 @@
 
     uv run python image.py
 
-The file is copied to the start of the accelerator's memory. Addresses and formats: doc/qwen3-sizes.md.
+The file is copied to the start of the accelerator's memory. Addresses: interface/interface.json. Formats: doc/qwen3-sizes.md.
 """
+import json
+
 import numpy as np
 
 from common import DATA
 from integer import HEAD, LAYERS, Integer
 
 IMAGE = DATA / "image" / "model.bin"
-EMBEDDING, FINAL_NORM, ROTARY, LAYERS_AT, LAYER_STRIDE = 0x1000, 0x09DA7000, 0x09DA9000, 0x09FA9000, 26_759_168
-SIZE = 0x36A35000
-MATRICES = dict(q="self_attn.q_proj", k="self_attn.k_proj", v="self_attn.v_proj", o="self_attn.o_proj",
+INTERFACE = json.loads((DATA.parent / "interface" / "interface.json").read_text())  # from the Haskell code
+LAYOUT, LAYER = INTERFACE["layout"], INTERFACE["layer"]
+SIZE = LAYOUT["keys"]  # the KV cache after it starts empty
+MATRICES = dict(query="self_attn.q_proj", key="self_attn.k_proj", value="self_attn.v_proj", output="self_attn.o_proj",
                 gate="mlp.gate_proj", down="mlp.down_proj", up="mlp.up_proj")
-OFFSETS = dict(attention_norm=0, q=0x2000, k=0x222000, v=0x332000, head_norms=0x442000, o=0x443000,
-               feed_norm=0x663000, gate=0x665000, down=0xCC5000, up=0x1325000)
 
 
 def paired(x):
@@ -33,23 +34,23 @@ def matrix(weights, scales):
 def parts(model):
     """Address and content of everything before the KV cache."""
     weights, scales, exponent = model.matrices["model.embed_tokens.weight"]
-    yield 0, np.array([exponent], np.int8)
-    yield EMBEDDING, matrix(weights.numpy(), scales.numpy())
-    yield FINAL_NORM, model.norms["model.norm.weight"].numpy().astype("<i4")
-    yield ROTARY, np.stack((model.cos.numpy(), model.sin.numpy()), -1).astype("<i2")
+    yield LAYOUT["header"], np.array([exponent], np.int8)
+    yield LAYOUT["embedding"], matrix(weights.numpy(), scales.numpy())
+    yield LAYOUT["final_norm"], model.norms["model.norm.weight"].numpy().astype("<i4")
+    yield LAYOUT["rotary"], np.stack((model.cos.numpy(), model.sin.numpy()), -1).astype("<i2")
     for i in range(LAYERS):
-        at, name = LAYERS_AT + i * LAYER_STRIDE, f"model.layers.{i}."
+        at, name = LAYOUT["layers"] + i * LAYOUT["layer_stride"], f"model.layers.{i}."
         for key, matrix_name in MATRICES.items():
             weights, scales, _ = model.matrices[name + matrix_name + ".weight"]
             weights, scales = weights.numpy(), scales.numpy()
-            yield at + OFFSETS[key], matrix(*((paired(weights), paired(scales)) if key in "qk" else (weights, scales)))
+            yield at + LAYER[key], matrix(*((paired(weights), paired(scales)) if key in ("query", "key") else (weights, scales)))
         norms = {k: model.norms[f"{name}{k}.weight"].numpy().astype("<i4") for k in
                  ("input_layernorm", "post_attention_layernorm", "self_attn.q_norm", "self_attn.k_norm")}
-        yield at + OFFSETS["attention_norm"], norms["input_layernorm"]
-        yield at + OFFSETS["feed_norm"], norms["post_attention_layernorm"]
-        yield at + OFFSETS["head_norms"], np.concatenate((paired(norms["self_attn.q_norm"]),
+        yield at + LAYER["attention_norm"], norms["input_layernorm"]
+        yield at + LAYER["feed_norm"], norms["post_attention_layernorm"]
+        yield at + LAYER["head_norms"], np.concatenate((paired(norms["self_attn.q_norm"]),
                                                           paired(norms["self_attn.k_norm"])))
-        yield at + OFFSETS["head_norms"] + 1024, np.array(
+        yield at + LAYER["head_norms"] + 1024, np.array(
             [model.matrices[name + m + ".weight"][2] for m in MATRICES.values()], np.int8)
 
 

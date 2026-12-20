@@ -1,25 +1,28 @@
-// Runs the generated hardware on the complete model and compares its candidates with the Python model. Everything
-// goes through the AXI ports, as on the board: registers on one side, four memory ports on the other.
+// The board in simulation: the generated hardware with its memory. A program controls it through the registers, as on
+// the real board, with one command per line on standard input:
 //
-//   Vaccelerator <model.bin> <expected.txt> [random]
+//   put <address> <value>    write a register         -> ok
+//   get <address>            read a register          -> value <number>
+//   wait                     until "finished" is set  -> finished
+//
+// All numbers are decimal. After an error it answers "error <reason>" and stops. See host/chip.py.
+//
+//   Vaccelerator <model.bin> <bytes of memory> <physical address of the memory> [random]
 //
 // Each memory port delivers 16 bytes per cycle, LATENCY cycles after a request. With "random", the ports also pause
 // and answer later at random.
 #include <sys/mman.h>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include "Vaccelerator.h"
 #include "verilated.h"
 
-static const size_t MEMORY = 0x53135000;
-static const uint64_t BASE = 0x800000000;  // upper half of the board's memory
 static const int LATENCY = 100;
+static const uint64_t PATIENCE = 60000000;  // more cycles than any token needs
 struct Read { uint64_t at; int left; uint64_t ready; };
 
 static uint32_t dice = 12345;
@@ -27,18 +30,15 @@ static bool pauses = false;
 static bool go(int one_in) { dice = dice * 1664525 + 1013904223; return !pauses || (dice >> 16) % one_in != 0; }
 
 int main(int argc, char** argv) {
-  if (argc < 3) { std::cerr << "usage: model.bin expected.txt [random]\n"; return 2; }
-  pauses = argc > 3;
+  if (argc < 4) { std::cerr << "usage: model.bin bytes address [random]\n"; return 2; }
+  const size_t MEMORY = std::stoull(argv[2]);
+  const uint64_t BASE = std::stoull(argv[3]);
+  pauses = argc > 4;
   auto* memory = static_cast<uint8_t*>(mmap(nullptr, MEMORY, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
   FILE* f = fopen(argv[1], "rb");
   if (memory == MAP_FAILED || !f) { std::cerr << "cannot load " << argv[1] << "\n"; return 2; }
-  size_t loaded = fread(memory, 1, MEMORY, f);
+  fread(memory, 1, MEMORY, f);
   fclose(f);
-  std::ifstream expected(argv[2]);
-  std::string line;
-  int layers = 0;
-  if (!std::getline(expected, line) || !(std::istringstream(line) >> layers)) { std::cerr << "no expected values\n"; return 2; }
-  std::cout << "loaded " << loaded << " bytes, " << layers << " layers" << (pauses ? ", random pauses" : "") << std::endl;
 
   VerilatedContext context;
   Vaccelerator top(&context);
@@ -135,44 +135,26 @@ int main(int argc, char** argv) {
   top.rst = 1;
   for (int i = 0; i < 5; i++) tick();
   top.rst = 0;
-  if (get(0x00) != 0x4F4C4C4D) error = "wrong identification";
-  put(0x1C, BASE / 4096);
 
-  int checked = 0, wrong = 0;
-  while (error.empty() && std::getline(expected, line)) {
+  std::string line;
+  while (error.empty() && std::getline(std::cin, line)) {
     std::istringstream in(line);
-    uint64_t token, position, wanted;
-    if (!(in >> token >> position >> wanted)) continue;
-    const auto began = std::chrono::steady_clock::now();
-    const uint64_t first = cycle;
-    put(0x10, token); put(0x14, position); put(0x18, wanted | uint32_t(layers) << 8); put(0x08, 1);
-    while (!top.finished && cycle - first < 60000000 && error.empty()) tick();
-    if (!top.finished) break;
-    const uint32_t status = get(0x0C);
-    if (status != 2) { error = "wrong status"; break; }
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-    std::cout << "RESULT position " << position << ", token " << token << ": " << get(0x20) << " cycles, "
-              << get(0x24) << " beats, simulated in " << int(seconds) << " s";
-    put(0x0C, 2);
-    if (wanted) {
-      int wrong_here = 0;
-      std::string pair;
-      uint32_t best = 0;
-      for (int i = 0; i < 20; i++) {
-        const uint32_t word = get(0x100 + 8 * i);
-        const int32_t logit = get(0x104 + 8 * i);
-        const std::string found = word >> 31 ? std::to_string(word & 0x3ffff) + ":" + std::to_string(logit) : "none";
-        if (i == 0) best = word & 0x3ffff;
-        if (!(in >> pair) || pair != found) { if (!wrong_here) std::cout << " [" << i << ": " << found << " instead of " << pair << "]"; wrong_here++; }
-        checked++;
+    std::string command, answer;
+    uint32_t at = 0, value = 0;
+    in >> command;
+    if (command == "put" && in >> at >> value) { put(at, value); answer = "ok"; }
+    else if (command == "get" && in >> at) answer = "value " + std::to_string(get(at));
+    else if (command == "wait") {
+      const uint64_t first = cycle;
+      while (!top.finished && error.empty()) {
+        tick();
+        if (cycle - first > PATIENCE) error = "the hardware does not finish";
       }
-      wrong += wrong_here;
-      std::cout << ", best next token " << best << ", " << wrong_here << " of 20 candidates wrong";
+      answer = "finished";
     }
-    std::cout << std::endl;
+    else error = "unknown command: " + line;
+    if (error.empty()) std::cout << answer << std::endl;
   }
   top.final();
-  if (!error.empty() || expected.good()) { std::cout << "ERROR: " << (error.empty() ? "no end" : error) << " at cycle " << cycle << std::endl; return 1; }
-  std::cout << "RESULT " << checked << " candidates checked, " << wrong << " wrong" << std::endl;
-  return checked > 0 && wrong == 0 ? 0 : 1;
+  if (!error.empty()) { std::cout << "error " << error << " at cycle " << cycle << std::endl; return 1; }
 }

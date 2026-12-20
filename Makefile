@@ -7,6 +7,9 @@ MHZ      ?= 300
 CHIP_MHZ ?= 250
 
 CONTAINER := tools/container.sh
+ACCELERATOR := temp/verilog/accelerator/OpenLLM.Board.Accelerator.acceleratorTop/accelerator.v
+SIMULATOR   := temp/model/build/Vaccelerator
+IMAGE_FILE  := data/image/model.bin
 IMAGE     := openllm-haskell:local
 
 # Qwen3 model (Python, on the host GPU)
@@ -15,14 +18,19 @@ GROUP    ?= 32
 PER_SET  ?= 20
 PROMPT   ?= The capital of France is
 NEW      ?= 4
+LAYERS   ?= 28
 REVISION := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
 
 PYTHON  := uv run --project python python
+HOST    := uv run --project host python
 # A file in python/formats/ wins over a folder in data/quantized/.
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
+# An active Python environment would only cause warnings.
+unexport VIRTUAL_ENV
+
 .DEFAULT_GOAL := help
-.PHONY: help image build test synth synth-blocks image-model check-model bitstream shell \
+.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model test-host bitstream shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -32,6 +40,7 @@ help: ## List the targets
 	@echo "  make chat LLM=original ARGS=--no-think"
 	@echo "  make thinking LLM=gptq-32 PER_SET=20"
 	@echo "  make synth BLOCKS='engine vector_unit'"
+	@echo "  make simulate PROMPT='The capital of France is' NEW=10"
 
 ##@ Qwen3 model (Python)
 
@@ -116,6 +125,12 @@ build: ## Compile the Haskell code and its tests
 test: ## Run the tests (ARGS='--test-options="--match Transformer"')
 	$(CONTAINER) cabal test openllm-test --test-show-details=direct $(ARGS)
 
+interface: ## Export the registers and memory layout for the software, after changing them in Haskell
+	$(CONTAINER) cabal build exe:interface
+	@mkdir -p interface
+	$(CONTAINER) cabal run --verbose=0 exe:interface > interface/interface.json.part
+	mv interface/interface.json.part interface/interface.json
+
 synth: ## Generate Verilog, to temp/verilog (BLOCKS=, default all)
 	$(CONTAINER) ./synth.sh $(BLOCKS)
 
@@ -123,17 +138,36 @@ synth-blocks: ## Size and speed of the Qwen3 blocks on the KR260, needs Vivado, 
 	$(CONTAINER) ./synth.sh
 	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer accelerator
 
-image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
-	$(PYTHON) python/image.py
-
-check-model: image-model ## Let simulated hardware generate text and compare it, about 10 minutes (PROMPT=, NEW=)
-	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW)
-	$(CONTAINER) ./synth.sh accelerator
-	tools/simulate-model.sh
-
-bitstream: ## Build the complete chip for the KR260, to temp/board/openllm.bit, needs Vivado (CHIP_MHZ=)
-	$(CONTAINER) ./synth.sh accelerator
+bitstream: $(ACCELERATOR) ## Build the complete chip for the KR260, to temp/board/openllm.bit, needs Vivado (CHIP_MHZ=)
 	tools/build-board.sh $(CHIP_MHZ)
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash
+
+##@ The complete model on simulated hardware
+
+simulate: $(SIMULATOR) $(IMAGE_FILE) ## Let the simulated chip write text, about 30 seconds per token (PROMPT=, NEW=, ARGS=)
+	$(HOST) host/generate.py "$(PROMPT)" --new $(NEW) $(ARGS)
+
+simulate-chat: $(SIMULATOR) $(IMAGE_FILE) ## Chat with the simulated chip, very slow (ARGS=--no-think)
+	$(HOST) host/generate.py --chat $(ARGS)
+
+check-model: $(SIMULATOR) $(IMAGE_FILE) ## Compare the simulated chip with the Python model, about 6 minutes (PROMPT=, NEW=, LAYERS=)
+	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers $(LAYERS)
+	$(HOST) host/check.py
+
+test-host: ## Test the software that drives the chip, a few seconds
+	uv run --project host pytest -q host
+
+image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
+	$(PYTHON) python/image.py
+
+$(ACCELERATOR): $(shell find haskell/src -name '*.hs') haskell/openllm.cabal haskell/synth.sh
+	$(CONTAINER) ./synth.sh accelerator
+	@touch $@
+
+$(SIMULATOR): $(ACCELERATOR) tools/simulator.cpp tools/simulator.sh
+	tools/simulator.sh build
+
+$(IMAGE_FILE): python/image.py interface/interface.json $(wildcard data/quantized/gptq-32/weights.safetensors)
+	$(PYTHON) python/image.py

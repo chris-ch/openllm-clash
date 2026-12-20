@@ -29,9 +29,9 @@ the 20 best candidates for the next one.
 | | Complete chip | Share of the KR260 |
 | --- | --- | --- |
 | Clock | 250 MHz | |
-| LUTs | 33,083 | 28% |
+| LUTs | 32,398 | 28% |
 | DSPs | 190 | 15% |
-| Block RAM, UltraRAM | 17, 6 | 12%, 9% |
+| Block RAM, UltraRAM | 24.5, 6 | 17%, 9% |
 | Estimated speed | 16.8 tokens/s with a short context | |
 
 | Document | Contents |
@@ -44,7 +44,8 @@ the 20 best candidates for the next one.
 ## Getting started
 
 Run everything from the repository root; `make` alone lists all targets. The Haskell tools run in a container, so the
-host needs only Docker and `make` for them. The Python model needs [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU.
+host needs only Docker and `make` for them. The Python parts need [uv](https://docs.astral.sh/uv/), and the Python model
+also an NVIDIA GPU.
 Vivado 2025.2 is needed only for place and route.
 
 ```shell
@@ -57,6 +58,7 @@ make calibration    # generate the calibration text
 make quantize       # make the 4-bit model
 make chat           # chat with the quantised model
 
+make simulate PROMPT='The capital of France is' NEW=10    # let the simulated chip write text, 30 s per token
 make check-model    # run the complete model in simulated hardware and compare it with Python
 make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
@@ -71,6 +73,8 @@ also uses the container, through `tools/hls.sh`.
 | --- | --- |
 | [`haskell/src/OpenLLM`](haskell/src/OpenLLM) | The hardware |
 | [`haskell/test`](haskell/test) | Its tests, with vectors from the Python model |
+| [`interface`](interface) | Registers and memory layout for the software, exported from the Haskell code (`make interface`) |
+| [`host`](host) | The software that drives the chip: text, chat format and random choice |
 | [`python`](python) | Quantisation, the exact integer model and evaluation |
 | [`tools`](tools) | Simulation with Verilator, and Vivado scripts |
 
@@ -82,7 +86,9 @@ also uses the container, through `tools/hls.sh`.
 | Covers | Every block, and small complete models with random weights | Qwen3-1.7B with all 28 layers |
 | Compared with | Test vectors from Python, and the same arithmetic in plain integers | The 20 best candidates of the Python model |
 
-To run only some tests:
+`make test-host` tests the software that drives the chip, in a few seconds.
+
+To run only some hardware tests:
 
 ```shell
 make test ARGS='--test-options="--match Transformer"'

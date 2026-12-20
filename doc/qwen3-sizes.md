@@ -219,6 +219,10 @@ The processor controls the accelerator through 32-bit registers at physical addr
 
 The interrupt to the processor is the "finished" bit. Only a reset clears the error bits.
 
+The registers are defined once, in `OpenLLM.Board.RegisterMap`. `make interface` exports them, together with the memory
+layout, to [`interface/interface.json`](../interface/interface.json), which the Python programs read. A test fails if that
+file is out of date.
+
 ## 6. On-chip buffers
 
 | Buffer | Elements × bits | Total bits |

@@ -2,10 +2,11 @@
 
     uv run python expected_tokens.py --prompt "The capital of France is" --new 3
 
-Each line of the file: token, position, whether an answer is wanted, then the 20 best candidates as
-token:logit. New tokens are always the best candidate.
+For each position: the token, and the 20 best candidates with their logits, or none for the prompt before its last
+token. New tokens are always the best candidate.
 """
 import argparse
+import json
 
 import torch
 from transformers import AutoTokenizer
@@ -14,7 +15,7 @@ from common import DATA, ORIGINAL
 from integer import LAYERS, Integer
 import integer
 
-OUT = DATA.parent / "temp" / "model" / "expected.txt"
+OUT = DATA.parent / "temp" / "model" / "expected.json"
 
 
 @torch.inference_mode()
@@ -32,18 +33,17 @@ def main():
     if args.chat:
         text = tokenizer.apply_chat_template([dict(role="user", content=text)], tokenize=False,
                                              add_generation_prompt=True, enable_thinking=True)
-    tokens, cache, lines = tokenizer(text).input_ids, {}, [str(args.layers)]
+    tokens, cache, steps = tokenizer(text).input_ids, {}, []
     prompt = len(tokens)
     for position in range(prompt + args.new - 1):
         logits = model.logits(model.hidden(torch.tensor([tokens[position]]), cache))[0].tolist()
         best = sorted(range(len(logits)), key=lambda t: (-logits[t], t))[:20]
         wanted = position >= prompt - 1
-        lines.append(" ".join([f"{tokens[position]} {position} {int(wanted)}"]
-                              + [f"{t}:{logits[t]}" for t in best if wanted]))
+        steps.append((tokens[position], [(t, logits[t]) for t in best if wanted]))
         if wanted:
             tokens.append(best[0])
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines) + "\n")
+    OUT.write_text(json.dumps(dict(layers=args.layers, steps=steps)))
     print(prompt, "tokens:", repr(tokenizer.decode(tokens[:prompt])), "->", repr(tokenizer.decode(tokens[prompt:])))
 
 

@@ -3,6 +3,7 @@ module Spec (main) where
 import Clash.Prelude
 
 import Test.Hspec
+import qualified InterfaceSpec (spec)
 import qualified OpenLLM.AttentionHeadSpec (spec)
 import qualified OpenLLM.BoardSpec (spec)
 import qualified OpenLLM.CandidatesSpec (spec)
@@ -15,6 +16,7 @@ import qualified OpenLLM.VectorUnitSpec (spec)
 
 main :: IO ()
 main = hspec $ do
+  InterfaceSpec.spec
   OpenLLM.AttentionHeadSpec.spec
   OpenLLM.BoardSpec.spec
   OpenLLM.CandidatesSpec.spec

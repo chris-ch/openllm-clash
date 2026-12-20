@@ -36,6 +36,7 @@ common project-defaults
     KindSignatures
     LambdaCase
     MonoLocalBinds
+    MultiWayIf
     NamedFieldPuns
     NoImplicitPrelude
     NoStarIsType
@@ -70,6 +71,7 @@ library
       OpenLLM.Board.Accelerator
       OpenLLM.Board.Axi
       OpenLLM.Board.MemoryPorts
+      OpenLLM.Board.RegisterMap
       OpenLLM.Board.Registers
       OpenLLM.Candidates
       OpenLLM.Engine.Engine
@@ -92,11 +94,23 @@ library
   build-tool-depends:
       clash-ghc:clash
 
+-- Writes the registers and the memory layout for the software, see `make interface`.
+executable interface
+  import: project-defaults
+  main-is: Main.hs
+  hs-source-dirs: app
+  other-modules: Interface
+  build-depends:
+      base
+    , openllm
+
 test-suite openllm-test
   import: project-defaults
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      Interface
+      InterfaceSpec
       OpenLLM.AttentionHeadSpec
       OpenLLM.BoardSpec
       OpenLLM.CandidatesSpec
@@ -111,6 +125,7 @@ test-suite openllm-test
       OpenLLM.Vectors
   hs-source-dirs:
       test
+      app
   build-depends:
       base
     , clash-prelude
