@@ -155,9 +155,10 @@ The code is in [`python/`](../python/); results and decisions are logged in
 - [x] Record the range of every intermediate value, up to 8,192 tokens, and confirm the ranges of the
       hidden state, SiLU output and logits ([results](qwen3-results.md#range-of-every-value)): SiLU output
       needs 18 bits instead of 16
-- [ ] Model the integer arithmetic exactly, including rounding, saturation and lookup tables
-- [ ] Write the chosen formats to `doc/qwen3-numerics.md`, update the size specification, and export
-      reference vectors for the RTL tests
+- [x] Model the integer arithmetic exactly, including rounding, saturation and lookup tables: perplexity 16.25,
+      no measurable loss ([results](qwen3-results.md#integer-arithmetic))
+- [x] Write the chosen formats to [qwen3-numerics.md](qwen3-numerics.md), update the size specification, and
+      export reference vectors for the RTL tests (`make vectors`)
 
 **Done when**, compared with the original model:
 

@@ -42,6 +42,8 @@ Input and output embeddings share one matrix.
 
 ## 2. Number formats
 
+The exact arithmetic, including rounding and tables, is in [qwen3-numerics.md](qwen3-numerics.md).
+
 | Value | Format | Bits |
 | ----- | ------ | ---- |
 | Weight | Signed integer, -8 to 7 | 4 |
@@ -50,14 +52,15 @@ Input and output embeddings share one matrix.
 | Activation entering the engine | Signed integer, -127 to 127 | 8 |
 | Activation scale, one per vector | 16-bit mantissa + 8-bit exponent | 24 |
 | K and V cache element | Signed integer, -127 to 127 | 8 |
-| K and V scale, one per 128-element vector | Encoding set in phase 1 | 16 |
+| K and V scale, one per 128-element vector | 11-bit mantissa + 5-bit exponent | 16 |
 | Hidden state (residual) | `SFixed 16 16`, ±32,768 | 32 |
 | Projection results before quantisation | `SFixed 16 16` | 32 |
 | SiLU(gate) | `SFixed 10 8`, ±512 | 18 |
 | Norm weight | `SFixed 12 20` | 32 |
 | Rotary cos / sin | `SFixed 2 14` | 16 |
 | Attention score | `SFixed 16 16` | 32 |
-| Softmax exponential | `UFixed 1 15`, 0 to 1 | 16 |
+| Softmax exponential | `UFixed 1 17`, 0 to 1 | 18 |
+| Exponential × V scale | `UFixed 9 17` | 26 |
 | Logit of a sampling candidate | `SFixed 8 8`, ±128 | 16 |
 | Token identifier | Unsigned | 18 |
 
@@ -75,11 +78,11 @@ Widths are for the worst possible input, so none of these sums can overflow.
 | Full row, 2,048 columns (64 groups) | 530,595,840 | 30 bits signed |
 | Full row, 6,144 columns (192 groups) | 1,591,787,520 | 32 bits signed |
 | Q·K, 128 × (INT8 × INT8) | 2,064,512 | 22 bits signed |
-| Softmax denominator, 8,192 terms | 268,435,456 | 29 bits unsigned |
-| Weighted V, 8,192 × (16-bit × INT8) | 68,181,565,440 | 37 bits signed |
+| Softmax denominator, 8,192 terms | 2^30 | 31 bits unsigned |
+| Weighted V, 8,192 × (26-bit × INT8) | 2^46 | 47 bits signed |
 | RMSNorm sum of squares, 2,048 elements | 2^41 | 64 bits (`UFixed 42 22`) |
 | RMSNorm sum of squares, 128 elements (QK-Norm) | 2^37 | Same 64-bit unit |
-| Sampler sum of exponentials, 20 candidates | 655,360 | 20 bits unsigned |
+| Sampler sum of exponentials, 20 candidates | 2,621,440 | 22 bits unsigned |
 
 The row accumulator is built 32 bits wide, and the V accumulator 48 bits wide to match a DSP slice.
 Conversions back to a stored format round and saturate, and raise a flag in simulation if they saturate.
@@ -211,7 +214,7 @@ runs. A buffer for all 151,936 logits would need 75 of the KV260's 144 block RAM
 | Shared engine | 256 multipliers, 5 × 8 bits signed | See below |
 | Group adder trees | 8 trees of 32 inputs | 8 group sums |
 | Group scale multipliers | 8 of 16 × 8 bits | 8 |
-| V accumulation unit | 128 multipliers, 16 × 8 bits | 64 elements for 2 query heads |
+| V accumulation unit | 128 multipliers, 26 × 8 bits | 64 elements for 2 query heads |
 | Vector unit (norms, SiLU, rotary, quantisation) | 4 lanes, 32 bits | 4 elements |
 | Softmax exponential | 2 units | 1 score per query head every 2 cycles |
 

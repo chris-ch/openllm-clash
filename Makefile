@@ -23,7 +23,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 
 .DEFAULT_GOAL := help
 .PHONY: help image build run test test-full synth shell \
-        setup models chat perplexity thinking overnight compare lookup ranges logits calibration quantize sweep-weights sweep-scales sweep-int8
+        setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -69,6 +69,21 @@ lookup: ## Tokens per pass if repeated text is guessed, from saved answers
 
 ranges: ## Largest values at every step over full contexts, about a minute and a half (LLM=)
 	$(PYTHON) python/ranges.py --model $(LLM_DIR)
+
+integer: ## Perplexity of the exact integer model, about 7 minutes (ARGS=--windows 10)
+	$(PYTHON) python/integer.py $(ARGS)
+
+check-integer: ## Check the integer model against plain arithmetic, a few seconds
+	$(PYTHON) python/integer.py --check
+	$(PYTHON) python/check_vectors.py
+
+sweep-integer: ## Loss of each integer step, and full contexts, about 7 minutes
+	$(PYTHON) python/sweep_integer.py steps
+	$(PYTHON) python/sweep_integer.py long
+
+vectors: ## Write the test vectors for the RTL and check them
+	$(PYTHON) python/vectors.py
+	$(PYTHON) python/check_vectors.py
 
 logits: ## Save reference logits in full precision (LLM=)
 	$(PYTHON) python/evaluate.py logits --model $(LLM_DIR) $(ARGS)

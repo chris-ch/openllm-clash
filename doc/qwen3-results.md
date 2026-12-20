@@ -10,6 +10,7 @@ The work itself is planned in [qwen3-plan.md](qwen3-plan.md); the scripts are in
 | Original, 16-bit | 15.24 | 19 of 20 | 14 of 20 | 6 of 40 | 3,584 |
 | 4-bit weights (GPTQ, groups of 32) | 16.15 | 17 of 20 | 15 of 20 | 6 of 40 | 3,416 |
 | 4-bit weights with 8-bit scales, INT8 activations and KV cache (`w4a8`) | 16.29 | 15 of 20 | 15 of 20 | 6 of 40 | 3,580 |
+| The same in exact integer arithmetic | 16.25 | Not run | Not run | - | - |
 
 These are the first 40 problems. On [140 problems](#larger-thinking-test) the three models score 120, 121 and 118.
 
@@ -28,6 +29,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | INT8 activations, Q, K and V with one scale per vector; final since 2026-12-20 | Finer scales did not help, and 140 thinking problems show [no measurable loss](#larger-thinking-test) |
 | 2026-12-20 | Perplexity limit raised from 5% to 8% above the original | `w4a8` is at 6.9% without a visible effect on answers; the rest is for the rounding of step 1d |
 | 2026-12-19 | Prototype on the AMD Kria KV260 instead of a Virtex-7 board | Cheaper, more memory bandwidth, no PC needed; see [board choice](#board-choice-kv260) |
+| 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints
@@ -273,6 +275,36 @@ and one token repeated). Every layer and position is included.
   4,000 steps of the 16-bit fraction.
 - The projection sums need no check here: their widths are for the worst possible input.
 - The margins hold for these texts only. Overflow must still saturate and raise a flag in simulation.
+
+### Integer arithmetic
+
+2026-12-20. [`python/integer.py`](../python/integer.py) computes the whole model in integers, with lookup tables for
+1/√x, SiLU and the exponential. The arithmetic is specified in [qwen3-numerics.md](qwen3-numerics.md).
+
+| Model | Perplexity, 40 windows |
+| ----- | ---------------------- |
+| Original | 15.24 |
+| `w4a8`, simulated in floating point | 16.29 |
+| Integer model | **16.25** (6.6% above the original) |
+
+No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia, half thinking), as KL divergence:
+
+| Compared | KL | Same top token |
+| -------- | -- | -------------- |
+| Original and 4-bit weights | 0.106 | 89.4% |
+| 4-bit weights, and INT8 with all other steps exact | 0.048 | 93.5% |
+| 4-bit weights, and the full integer model | 0.053 | 94.2% |
+| INT8 with all other steps exact, and any single step in integers | 0.043 to 0.048 | 92.5% to 93.8% |
+
+- **The integer steps add nothing measurable.** Any small change moves the probabilities by about the same KL of
+  0.04 to 0.05, because it changes how the INT8 values round. That is the noise of INT8 itself.
+- **Full contexts hold up.** On 8,192 tokens, perplexity is 1.461 against 1.457 for thinking text and 5.04 against 4.93
+  for code (1,024 positions each). Variants that should be equal differ by up to 2.5% on such short texts.
+- **Cheaper settings also pass:** exponentials in 12 bits or 6-bit K and V scale mantissas show no visible loss. We keep 18
+  and 11 bits because they fit the DSP slices and the 16-bit scale word anyway.
+- **Checked:** the fast matrix product equals plain 64-bit arithmetic, processing with a KV cache gives identical
+  logits, and a second implementation in plain Python integers, written from the document, reproduces all test vectors.
+- **Not tested:** the thinking problems with the integer model itself, which is too slow to generate long answers.
 
 ## Device choice and use of block RAM
 
