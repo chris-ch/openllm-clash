@@ -379,6 +379,29 @@ engine.
 - **Score memory:** as one memory of 8,192 scores, Vivado chained 14 block RAMs and reached only 282 MHz. Two banks of
   4,096 fit one UltraRAM each.
 
+### Vector unit
+
+2026-12-20, phase 2. One unit with four lanes for all element-wise work of a layer: RMSNorm, SiLU with the gated
+product, the rotary encoding and the residual addition. Placed and routed alone for the KV260.
+
+| | Measured | Estimate |
+| - | ------- | -------- |
+| Clock | 300 MHz met, 0.24 ns to spare | 240 MHz needed |
+| LUTs | 3,239 | 12,000 |
+| Registers | 4,146 | - |
+| DSPs | 29 | 60 |
+| Block RAMs | 2.5 | 4 |
+
+- **Bit-exact:** it reproduces the normalised vectors, SiLU values and rotated vectors of the Python model. Random
+  sequences of all operations, with and without gaps, match the reference in plain integers, as does the largest
+  possible vector of 2,048 elements. All four faults added on purpose were caught.
+- **Shared multipliers:** each lane has a 32 × 19 and a 32 × 32 multiplier, used by every operation in turn.
+  Operations can follow each other without pauses, four elements per cycle, with results after 18 cycles.
+- **RMSNorm takes two passes:** the first adds up the squares, the second multiplies. The second can start 29 cycles
+  after the first ends. Over the 729 normalised vectors of a token that is about 0.09 ms if nothing overlaps.
+- **Leading zeros:** counting them over 64 bits in one cycle limited the first version to 154 MHz. Counting within
+  each byte first, over two cycles, solved it.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still

@@ -1,7 +1,7 @@
 {-# LANGUAGE NoStarIsType #-}
 -- | Small pipelined building blocks with the rounding rules of doc/qwen3-numerics.md.
 module OpenLLM.Arithmetic
-  ( saturate, roundShift, divider, after
+  ( saturate, roundShift, divider, after, later
   ) where
 
 import Clash.Prelude
@@ -17,6 +17,10 @@ saturate x
 -- | Delay a flag, for matching the latency of a pipeline.
 after :: HiddenClockResetEnable dom => SNat n -> Signal dom Bool -> Signal dom Bool
 after n flag = foldl (\s _ -> register False s) flag (replicate n ())
+
+-- | Delay any value by n cycles. Without a reset, so that it fits in shift registers made of LUTs.
+later :: (HiddenClockResetEnable dom, NFDataX a) => SNat n -> a -> Signal dom a -> Signal dom a
+later n initial value = foldl (\s _ -> delay initial s) value (replicate n ())
 
 -- | round(x, n), that is (x + 2^(n-1)) >> n, then saturated. Takes 3 cycles. The type of x must have two
 -- bits more than its largest value needs.

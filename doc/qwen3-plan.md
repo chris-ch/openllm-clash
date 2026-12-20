@@ -182,6 +182,8 @@ Keeps the existing tests as the reference while the architecture changes.
 - [x] Build the scores and exponentials, and connect them to the engine and the V accumulation unit as a complete
       attention head, checked against the test vectors: 17,500 LUTs, 300 MHz
       ([results](qwen3-results.md#attention-head))
+- [x] Build the vector unit for RMSNorm, SiLU, the rotary encoding and additions, checked against the test vectors:
+      3,239 LUTs, 300 MHz ([results](qwen3-results.md#vector-unit))
 - [ ] Quantise activations to INT8 at the engine input
 - [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
 - [ ] Move the Q·K product onto it and connect the V accumulation unit

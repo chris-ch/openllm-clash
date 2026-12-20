@@ -158,6 +158,7 @@ library
       OpenLLM.Quantise
       OpenLLM.Scores
       OpenLLM.ValueSum
+      OpenLLM.VectorUnit
       Parser
       Simulation.DRAMBackedAxiSlave
       Simulation.MatVecSim
@@ -215,6 +216,7 @@ test-suite openllm-test
       OpenLLM.QuantiseSpec
       OpenLLM.Reference
       OpenLLM.ValueSumSpec
+      OpenLLM.VectorUnitSpec
       OpenLLM.Vectors
       Simulation.AxiWriteMasterSpec
       Simulation.DRAMBackedAxiSlaveSpec

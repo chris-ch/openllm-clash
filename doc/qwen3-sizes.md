@@ -321,16 +321,16 @@ Phase 2 replaces them with synthesis results: so far the rows marked **measured*
 | Shared engine, with its vector memory and output scaling (**measured**) | 14,181 | 10 | 15 |
 | V accumulation unit (**measured**) | 3,245 | 134 | 0 |
 | INT8 converter (**measured**; also 2 UltraRAMs) | 1,547 | 8 | 0 |
-| Vector unit and norms | 12,000 | 60 | 4 |
+| Vector unit: norms, SiLU, rotary, additions (**measured**) | 3,239 | 29 | 2.5 |
 | Softmax and sampler | 5,000 | 20 | 2 |
 | Wide vector buffers (LUT RAM) | 4,000 | 0 | 0 |
 | Hidden state, wide results, SiLU buffers | 500 | 0 | 14 |
 | Attention scores (memory **measured**: 2 UltraRAMs) | 200 | 0 | 0 |
 | Sampling candidates | 1,000 | 0 | 0 |
 | FIFOs, address generation, control | 15,000 | 0 | 16 |
-| **Total** | **56,700** | **232** | **51** |
+| **Total** | **47,900** | **201** | **49.5** |
 | Available | 117,120 | 1,248 | 144 |
-| Share | 48% | 19% | 35% |
+| Share | 41% | 16% | 34% |
 
 There are also 64 UltraRAM blocks (288 Kb each), of which the INT8 converter and the scores use
 2 each. LUTs are the tightest resource: the published

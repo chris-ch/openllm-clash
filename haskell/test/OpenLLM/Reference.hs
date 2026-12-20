@@ -1,5 +1,7 @@
 -- | doc/qwen3-numerics.md in plain integers, for tests with random inputs.
-module OpenLLM.Reference (rnd, sat, quantise, exponential, weightedValues, attentionWeights) where
+module OpenLLM.Reference
+  ( rnd, sat, quantise, exponential, weightedValues, attentionWeights, rmsnorm, silu, rotate
+  ) where
 
 import Data.Bits (shiftL, shiftR, (.&.))
 import Prelude
@@ -51,3 +53,33 @@ weightedValues es vs = [sat 32 (rnd (rnd total g * r) 19) | total <- totals]
   divisor = sum es
   g = len divisor - 18
   r = (1 `shiftL` 35) `div` rnd divisor g
+
+-- | Needs the two tables of 1/sqrt(x), from 1 to 2 and from 2 to 4. Arguments: elements, weights.
+rmsnorm :: ([Integer], [Integer]) -> [Integer] -> [Integer] -> [Integer]
+rmsnorm (low, high) xs ws = [sat 32 (rnd (sat 32 (rnd (x * y) (8 + half)) * w) 29) | (x, w) <- zip xs ws]
+ where
+  n = length xs
+  s = sum [rnd (x * x) 10 | x <- xs] + (if n == 2048 then 8590 else 537)
+  p = len s - 22 - (if n == 2048 then 11 else 7)
+  odd' = p `mod` 2
+  top = if len s >= 19 then s `shiftR` (len s - 19) else s `shiftL` (19 - len s)
+  index = fromInteger ((top `shiftR` 10) .&. 255)
+  table = if odd' == 1 then low else high
+  y0 = table !! index
+  y = y0 - rnd ((y0 - table !! (index + 1)) * (top .&. 1023)) 10
+  half = (p - 2 + odd') `div` 2
+
+-- | Needs the table of x * sigmoid(x).
+silu :: [Integer] -> Integer -> Integer
+silu table x
+  | x >= limit = sat 18 (rnd x 8)
+  | x < negate limit = 0
+  | otherwise = sat 18 (rnd (y0 * 4096 + (table !! (index + 1) - y0) * ((x + limit) .&. 4095)) 16)
+ where
+  limit = 16 * 65536
+  index = fromInteger ((x + limit) `shiftR` 12)
+  y0 = table !! index
+
+-- | One pair of elements, with cos and sin.
+rotate :: (Integer, Integer) -> (Integer, Integer) -> (Integer, Integer)
+rotate (c, s) (a, b) = (sat 32 (rnd (a * c - b * s) 14), sat 32 (rnd (b * c + a * s) 14))

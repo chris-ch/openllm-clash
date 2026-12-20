@@ -12,6 +12,7 @@ import qualified OpenLLM.EngineSpec (spec)
 import qualified OpenLLM.ExponentialSpec (spec)
 import qualified OpenLLM.QuantiseSpec (spec)
 import qualified OpenLLM.ValueSumSpec (spec)
+import qualified OpenLLM.VectorUnitSpec (spec)
 import qualified Simulation.AxiWriteMasterSpec (spec)
 import qualified Simulation.DRAMBackedAxiSlaveSpec  (spec)
 import qualified LLaMa2.Memory.WeightsLayoutSpec (spec)
@@ -30,6 +31,7 @@ main = hspec $ do
   OpenLLM.ExponentialSpec.spec
   OpenLLM.QuantiseSpec.spec
   OpenLLM.ValueSumSpec.spec
+  OpenLLM.VectorUnitSpec.spec
   LLaMa2.Layer.TransformerLayerSpec.spec
   LLaMa2.Layer.TransformerLayer.ControlOneHeadSpec.spec
   LLaMa2.Numeric.OperationsSpec.spec
