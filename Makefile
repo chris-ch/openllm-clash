@@ -1,17 +1,13 @@
 # Run everything from the repository root; `make` alone lists the targets.
 
 # Hardware (Haskell/Clash, in the container)
-MODEL ?= model-260k
-MODE  ?= full
-ARGS  ?=
-MHZ   ?= 300
+ARGS     ?=
+BLOCKS   ?=
+MHZ      ?= 300
 CHIP_MHZ ?= 250
 
 CONTAINER := tools/container.sh
 IMAGE     := openllm-haskell:local
-
-# model-260k is on by default in openllm.cabal, so switch it off for other models.
-FLAGS := $(if $(filter model-260k,$(MODEL)),-f model-260k,-f $(MODEL) -f -model-260k)
 
 # Qwen3 model (Python, on the host GPU)
 LLM      ?= w4a8
@@ -26,7 +22,7 @@ PYTHON  := uv run --project python python
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
-.PHONY: help image build run test test-full synth synth-blocks image-model check-model bitstream shell \
+.PHONY: help image build test synth synth-blocks image-model check-model bitstream shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -35,8 +31,7 @@ help: ## List the targets
 	@echo "LLM is one of the names from 'make models' (default: $(LLM)). Examples:"
 	@echo "  make chat LLM=original ARGS=--no-think"
 	@echo "  make thinking LLM=gptq-32 PER_SET=20"
-	@echo "  make run MODEL=model-15m ARGS='--temperature 0 --seed 123 \"Hi\"'"
-	@echo "  make synth MODEL=model-nano MODE=hierarchical"
+	@echo "  make synth BLOCKS='engine vector_unit'"
 
 ##@ Qwen3 model (Python)
 
@@ -115,23 +110,17 @@ image: ## Build the container image (first time, or after Dockerfile changes)
 		--build-arg USER_UID=$$(id -u) --build-arg USER_GID=$$(id -g) \
 		--tag $(IMAGE) .devcontainer
 
-build: ## Build the simulator (MODEL=)
-	$(CONTAINER) cabal build exe:openllm $(FLAGS)
+build: ## Compile the Haskell code and its tests
+	$(CONTAINER) cabal build lib:openllm test:openllm-test
 
-run: ## Run the simulator (MODEL=, ARGS=)
-	$(CONTAINER) cabal run openllm $(FLAGS) -- $(ARGS)
+test: ## Run the tests (ARGS='--test-options="--match Transformer"')
+	$(CONTAINER) cabal test openllm-test --test-show-details=direct $(ARGS)
 
-test: ## Run the fast tests, 2 to 3 minutes
-	$(CONTAINER) make test
-
-test-full: ## Run the full tests on the 260K model
-	$(CONTAINER) make test-full
-
-synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
-	$(CONTAINER) ./synth.sh $(MODEL) $(MODE)
+synth: ## Generate Verilog, to temp/verilog (BLOCKS=, default all)
+	$(CONTAINER) ./synth.sh $(BLOCKS)
 
 synth-blocks: ## Size and speed of the Qwen3 blocks on the KR260, needs Vivado, about 6 minutes (MHZ=300)
-	$(CONTAINER) ./synth.sh model-nano blocks
+	$(CONTAINER) ./synth.sh
 	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer accelerator
 
 image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
@@ -139,11 +128,11 @@ image-model: ## Write the model as the hardware reads it, to data/image/model.bi
 
 check-model: image-model ## Let simulated hardware generate text and compare it, about 10 minutes (PROMPT=, NEW=)
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW)
-	$(CONTAINER) ./synth.sh model-nano blocks accelerator
+	$(CONTAINER) ./synth.sh accelerator
 	tools/simulate-model.sh
 
 bitstream: ## Build the complete chip for the KR260, to temp/board/openllm.bit, needs Vivado (CHIP_MHZ=)
-	$(CONTAINER) ./synth.sh model-nano blocks accelerator
+	$(CONTAINER) ./synth.sh accelerator
 	tools/build-board.sh $(CHIP_MHZ)
 
 shell: ## Open a shell in the container

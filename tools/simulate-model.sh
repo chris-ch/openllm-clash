@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Simulate the generated hardware on the complete model with Verilator (in its official container). Needs the
-# Verilog from "synth.sh <model> blocks", python/image.py and python/expected_tokens.py. See `make check-model`.
+# Verilog from "synth.sh accelerator", python/image.py and python/expected_tokens.py. See `make check-model`.
 #
 # Runs twice at the same time: with a steady memory, and with one that pauses and answers late at random.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 threads=${THREADS:-6}
-rtl=$(cd "$root" && find temp/clash-verilog-model-nano/accelerator -name accelerator.v | head -1)
+rtl=$(cd "$root" && find temp/verilog/accelerator -name accelerator.v | head -1)
 mkdir -p "$root/temp/model"
 
 exec docker run --rm --init --env CCACHE_DISABLE=1 --user "$(id -u):$(id -g)" --volume "$root:$root" --workdir "$root/temp/model" \

@@ -32,6 +32,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Use the AMD Kria KR260 instead of the KV260 | Same FPGA and memory, but in stock; see [change to the KR260](#change-to-the-kr260) |
 | 2026-12-20 | Integer arithmetic fixed as in [qwen3-numerics.md](qwen3-numerics.md) | No measurable loss; see [integer arithmetic](#integer-arithmetic) |
 | 2026-12-20 | ARM software first, then four positions per pass, then the generation loop in hardware | The software is needed to test the board; sharing reads brings the speed; see the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip) |
+| 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 
 ## Published 4-bit checkpoints
@@ -461,14 +462,15 @@ output projection, and keeps the 20 best candidates for the next token.
 
 2026-12-20, phase 5. The model with its four memory ports and control registers (`OpenLLM.Board`), connected to the ARM
 processor. Built up to the bitstream for the KR260 (`make bitstream`, about 10 minutes).
+Figures of the build after the Llama 2 design was removed.
 
 | | Complete chip | Share of the KR260 |
 | - | ------------- | ------------------ |
-| Clock | 250 MHz met, with 0.073 ns to spare | Needed: 240 MHz |
-| LUTs | 32,109 | 27% |
-| Registers | 36,362 | 16% |
+| Clock | 250 MHz met, with 0.145 ns to spare | Needed: 240 MHz |
+| LUTs | 33,083 | 28% |
+| Registers | 36,934 | 16% |
 | DSPs | 190 | 15% |
-| Memory | 24.5 block RAMs, 6 UltraRAMs | 17%, 9% |
+| Memory | 17 block RAMs, 6 UltraRAMs | 12%, 9% |
 
 - **Same answers:** the complete model in simulated hardware, now controlled only through its registers and reading
   through the four ports, gives the same 20 candidates as the Python model (`make check-model`). It runs twice: with a

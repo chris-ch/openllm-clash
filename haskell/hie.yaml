@@ -4,6 +4,5 @@ cradle:
     components:
       - path: "project/openllm"
         component: "lib:openllm"
-        arguments: [--flag, openllm:model-260k]
       - path: "test"
         component: "test:openllm-test"

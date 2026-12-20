@@ -53,6 +53,9 @@ the engine takes the number as a parameter from the start.
 
 ## What must change
 
+The analysis of the Llama 2 design from before the work on Qwen3 began. That code was removed on 2026-12-20 and is kept
+under the tag `llama2-final`; the new design is in `OpenLLM.*`.
+
 ### Already supported
 
 Grouped KV heads (two query heads per KV head, as Qwen3 needs), SiLU-gated FFN, RMSNorm, shared
@@ -69,7 +72,7 @@ loaded from DRAM.
 - **Slow attention.** `KVCacheBankController` handles one element per cycle, about 300 cycles per
   cached position. At 8,192 positions that is roughly 0.34 s per token.
 - **Activations in registers.** `rcColumn` is a full `Vec ModelDimension FixedPoint`: 65,536 bits per
-  copy for Qwen3. This already causes Vivado to run out of memory (see [TODO.md](../TODO.md)).
+  copy for Qwen3. This already causes Vivado to run out of memory.
 
 One shared engine with 256 multipliers, fed from on-chip memory, replaces all of these. A 64-byte beat
 carries either 128 weights, or 64 cached K values that are each used by two query heads. The weighted
@@ -242,7 +245,7 @@ checks should use single layers, or Verilator on the generated Verilog.
       ([results](qwen3-results.md#complete-chip))
 - [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
 - [x] Add the [control registers](qwen3-sizes.md#registers) the ARM processor uses to start the accelerator and read tokens
-- [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, 27% of the LUTs
+- [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, 28% of the LUTs
 
 **Done when** timing closes at 240 MHz or more with the memory adapter included.
 
@@ -275,9 +278,3 @@ Text conversion, the chat format, model loading and networking stay on the ARM p
 | Decision | Needed by | Default |
 | -------- | --------- | ------- |
 | Positions per pass | Step 2 of the [next steps](#next-steps-after-the-complete-chip) | 1 now; aim for 4 if it fits |
-
-## Compatibility rules
-
-- The Llama 2 configurations keep working until phase 4 is done, because their tests are the
-  reference for phases 2 and 3.
-- Renaming the `LLaMa2.*` modules waits until after phase 4, to keep diffs readable.
