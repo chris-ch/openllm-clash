@@ -244,6 +244,36 @@ entry once, when it is stored, as the hardware will. Perplexity is the same with
 - Perplexity is still 6.9% above the original, over the proposed 5% limit, without a visible effect on answers.
 - Not tested: general conversation, code, other languages.
 
+## Exact integer model
+
+Step 1d, started 2026-12-20.
+
+### Range of every value
+
+`make ranges`: `w4a8` on five texts of 8,192 tokens each (encyclopedia, GSM8K and MATH-500 thinking, Haskell code,
+and one token repeated). Every layer and position is included.
+
+| Value | Largest seen | Format and limit | Margin |
+| ----- | ------------ | ---------------- | ------ |
+| Hidden state | 14,720 | `SFixed 16 16`, 32,768 | 2.2× |
+| SiLU(gate) × up | 17,790 | `SFixed 16 16`, 32,768 | 1.8× |
+| W2 (down) output | 14,590 | `SFixed 16 16`, 32,768 | 2.2× |
+| Other projection results, norm outputs | 800 | `SFixed 16 16`, 32,768 | 41× |
+| SiLU(gate) | 162 | `SFixed 8 8`, 128 | **Too small** |
+| Attention score | 62 | `SFixed 16 16`, 32,768 | 529× |
+| Logit | 65 | `SFixed 8 8`, 128 | 2.0× |
+| Norm weight | 153 | `SFixed 12 20`, 2,048 | 13× |
+
+- **SiLU(gate) moves to 18 bits,** `SFixed 10 8`, with a limit of 512. Block RAM is 18 bits wide, so this costs
+  nothing. The clipping itself was rare (164 values in 40 windows) and had no visible effect on perplexity:
+  16.29 exact, 16.32 with 16 bits, 16.33 with 18 bits.
+- **The largest hidden states all come from the very first token.** In layer 2 its FFN writes a value near
+  14,600, which stays until the last layer. The other tokens are far smaller.
+- **Quiet vectors keep enough precision.** The smallest hidden-state vector peaks at 0.065, which is still over
+  4,000 steps of the 16-bit fraction.
+- The projection sums need no check here: their widths are for the worst possible input.
+- The margins hold for these texts only. Overflow must still saturate and raise a flag in simulation.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still

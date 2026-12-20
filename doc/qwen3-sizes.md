@@ -53,12 +53,12 @@ Input and output embeddings share one matrix.
 | K and V scale, one per 128-element vector | Encoding set in phase 1 | 16 |
 | Hidden state (residual) | `SFixed 16 16`, ±32,768 | 32 |
 | Projection results before quantisation | `SFixed 16 16` | 32 |
-| SiLU(gate) | `SFixed 8 8` (range to confirm in phase 1) | 16 |
+| SiLU(gate) | `SFixed 10 8`, ±512 | 18 |
 | Norm weight | `SFixed 12 20` | 32 |
 | Rotary cos / sin | `SFixed 2 14` | 16 |
 | Attention score | `SFixed 16 16` | 32 |
 | Softmax exponential | `UFixed 1 15`, 0 to 1 | 16 |
-| Logit of a sampling candidate | `SFixed 8 8` (range to confirm in phase 1) | 16 |
+| Logit of a sampling candidate | `SFixed 8 8`, ±128 | 16 |
 | Token identifier | Unsigned | 18 |
 
 Fallbacks if one scale per activation vector is too coarse: one scale per 32 activations
@@ -188,7 +188,7 @@ where rows start.
 | ------ | --------------- | ---------- |
 | Hidden state | 2,048 × 32 | 65,536 |
 | Wide results waiting for quantisation | 6,144 × 32 | 196,608 |
-| SiLU(gate) | 6,144 × 16 | 98,304 |
+| SiLU(gate) | 6,144 × 18 | 110,592 |
 | Engine input (read 128 elements per cycle) | 6,144 × 8 | 49,152 |
 | Q vectors, all heads (read 128 elements per cycle) | 2,048 × 8 | 16,384 |
 | Attention scores, 2 query heads | 2 × 8,192 × 32 | 524,288 |
@@ -199,7 +199,7 @@ where rows start.
 | Read FIFO | 512 × 512 | 262,144 |
 | Write FIFO | 512 × 512 | 262,144 |
 | Matrix exponents | 197 × 8 | 1,576 |
-| **Total** | | **1,492,688** (1.5 Mb) |
+| **Total** | | **1,504,976** (1.5 Mb) |
 
 Sampling only uses the 20 largest logits, so they are kept in a sorted list while the output projection
 runs. A buffer for all 151,936 logits would need 75 of the KV260's 144 block RAMs.

@@ -152,8 +152,9 @@ The code is in [`python/`](../python/); results and decisions are logged in
 
 1d. Exact integer model
 
-- [ ] Record the range of every intermediate value, up to 8,192 tokens, and confirm the ranges of the
-      hidden state, SiLU output and logits
+- [x] Record the range of every intermediate value, up to 8,192 tokens, and confirm the ranges of the
+      hidden state, SiLU output and logits ([results](qwen3-results.md#range-of-every-value)): SiLU output
+      needs 18 bits instead of 16
 - [ ] Model the integer arithmetic exactly, including rounding, saturation and lookup tables
 - [ ] Write the chosen formats to `doc/qwen3-numerics.md`, update the size specification, and export
       reference vectors for the RTL tests
