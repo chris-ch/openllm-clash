@@ -8,7 +8,7 @@
 #   - At least 64 GB RAM recommended for MODEL_260K full elaboration
 #
 # Usage:
-#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical]
+#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical|engine]
 #
 #   full (default): synthesise the complete decoder in one Clash invocation.
 #
@@ -23,6 +23,8 @@
 #       3. logits_projector   (OutputProjection.hs)
 #       4. layer_runner       (LayerRunner.hs)
 #       5. decoder/topEntity  (Decoder.hs)
+#
+#   engine: only the shared compute engine (OpenLLM/Engine); the same for every model.
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
@@ -46,8 +48,8 @@ case $MODEL in
 esac
 
 case $MODE in
-  full|hierarchical) ;;
-  *) echo "Unknown mode: $MODE (use 'full' or 'hierarchical')"; exit 1 ;;
+  full|hierarchical|engine) ;;
+  *) echo "Unknown mode: $MODE (use 'full', 'hierarchical' or 'engine')"; exit 1 ;;
 esac
 
 echo "=== Clash Verilog synthesis: $MODEL ($MODE) ==="
@@ -111,6 +113,10 @@ clash_run() {
 }
 
 case $MODE in
+  engine)
+    clash_run "engine" project/openllm/OpenLLM/Engine/Engine.hs engineTop
+    ;;
+
   full)
     mkdir -p "$OUT/full"
     cabal exec -- clash --verilog "$CPP_FLAG" \

@@ -149,6 +149,9 @@ library
       LLaMa2.Sampling.Sampler
       LLaMa2.Types.LayerData
       LLaMa2.Types.ModelConfig
+      OpenLLM.Engine.Engine
+      OpenLLM.Engine.Lane
+      OpenLLM.Engine.Rescale
       Parser
       Simulation.DRAMBackedAxiSlave
       Simulation.MatVecSim
@@ -200,6 +203,8 @@ test-suite openllm-test
       LLaMa2.Memory.WeightsLayoutRoundtripSpec
       LLaMa2.Numeric.OperationsSpec
       LLaMa2.Numeric.RmsNormSeqSpec
+      OpenLLM.EngineSpec
+      OpenLLM.Vectors
       Simulation.AxiWriteMasterSpec
       Simulation.DRAMBackedAxiSlaveSpec
   hs-source-dirs:

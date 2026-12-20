@@ -314,11 +314,11 @@ Upper limits with an empty context, at 80% efficiency, if the port width and eng
 
 Rough estimates for the KV260 (XCK26), one position per pass, excluding the AXI adapter. The memory
 controller and the host processor are hard blocks outside the programmable logic.
-Phase 2 replaces them with synthesis results.
+Phase 2 replaces them with synthesis results: so far only the shared engine is measured.
 
 | Block | LUTs | DSPs | BRAM36 |
 | ----- | ---- | ---- | ------ |
-| Shared engine (multipliers in LUTs) | 18,000 | 10 | 0 |
+| Shared engine, with its vector memory and output scaling (**measured**) | 14,257 | 10 | 15 |
 | V accumulation unit | 4,000 | 128 | 0 |
 | Vector unit and norms | 12,000 | 60 | 4 |
 | Softmax and sampler | 5,000 | 20 | 2 |
@@ -327,9 +327,9 @@ Phase 2 replaces them with synthesis results.
 | Attention scores | 200 | 0 | 16 |
 | Sampling candidates | 1,000 | 0 | 0 |
 | FIFOs, address generation, control | 15,000 | 0 | 16 |
-| **Total** | **59,700** | **218** | **52** |
+| **Total** | **56,000** | **218** | **67** |
 | Available | 117,120 | 1,248 | 144 |
-| Share | 51% | 17% | 36% |
+| Share | 48% | 17% | 47% |
 
 There are also 64 UltraRAM blocks (288 Kb each), unused here. LUTs are the tightest resource: the published
 design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.

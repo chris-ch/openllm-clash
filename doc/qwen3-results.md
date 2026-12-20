@@ -306,6 +306,30 @@ No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia,
   logits, and a second implementation in plain Python integers, written from the document, reproduces all test vectors.
 - **Not tested:** the thinking problems with the integer model itself, which is too slow to generate long answers.
 
+## Shared engine
+
+2026-12-20, phase 2. Clash code in [`haskell/project/openllm/OpenLLM/Engine`](../haskell/project/openllm/OpenLLM/Engine).
+One position per pass, 256 multipliers of 5 × 8 bits, with its vector memory and output scaling. Placed and routed
+alone for the KV260 with Vivado 2025.2 (`make synth-engine`).
+
+| | Measured | Estimate | KV260 | Share |
+| - | -------- | -------- | ----- | ----- |
+| Clock | 300 MHz met, 0.13 ns to spare | 240 MHz needed | | |
+| LUTs | 14,257 | 18,000 | 117,120 | 12% |
+| Registers | 9,883 | - | 234,240 | 4% |
+| DSPs | 10 | 10 | 1,248 | 1% |
+| Block RAMs | 15 | 0 | 144 | 10% |
+
+- **Bit-exact:** it reproduces the matrix rows of the Python model, for rows of 2,048 and 6,144 columns. Random tests
+  cover two positions, consecutive rows, gaps between beats, the largest possible sums, and K vectors with two query
+  heads.
+- **One beat per cycle in both modes,** with no pause between rows. Results follow 11 cycles after the last beat, and
+  8 more for scaling.
+- **Timing will get harder** in the complete design: a block placed alone has the whole chip to itself. The margin over
+  240 MHz is 25%.
+- **Four positions need DSPs.** Four copies in LUTs would take about half the chip. With two products per DSP, the
+  engine would need about 512 DSPs instead, next to 512 for the V accumulation unit, of 1,248.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still

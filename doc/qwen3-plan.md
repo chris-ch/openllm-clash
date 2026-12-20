@@ -175,14 +175,15 @@ chain of reasoning. If the limits are missed, consider 5- or 6-bit weights, or t
 Keeps the existing tests as the reference while the architecture changes.
 
 - [ ] Size every accumulator from its inputs and term count, and add worst-case tests
-- [ ] Build the engine with 256 multipliers; weight width, activation width and batch size are parameters
+- [x] Build the engine with 256 multipliers, checked against the test vectors: 14,257 LUTs, 300 MHz on the
+      KV260 ([results](qwen3-results.md#shared-engine))
 - [ ] Quantise activations to INT8 at the engine input
 - [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
 - [ ] Move the Q·K product onto it and build the separate V accumulation unit
 - [ ] Compute attention in two passes per KV head: all K, then all V
 - [ ] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers
-- [ ] Make the number of positions per pass a parameter; the first version uses 1
+- [x] Make the number of positions per pass a parameter of the engine; the first version uses 1
 - [ ] Synthesise for the KV260 and record area and timing; if it does not fit, stop and revise the engine
 
 **Done when** `make test` passes, the 260K model matches a Python model using the same INT8 activations,
