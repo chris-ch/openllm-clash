@@ -253,6 +253,15 @@ fewer resources and a lower speed grade — it is outclassed by the ZU7EV for th
 
 ### Prototype board for Qwen3-1.7B
 
+<p align="center">
+  <img src="doc/SK-KV260-G.jpeg" width="480" alt="AMD Kria KV260 board: the module with the FPGA sits under the fan, with Ethernet, USB, HDMI and DisplayPort connectors along the front edge">
+</p>
+
+<p align="center">
+  <sub>AMD Kria KV260 Vision AI Starter Kit (SK-KV260-G). Picture: AMD. This project is not affiliated with or
+  endorsed by AMD.</sub>
+</p>
+
 The Qwen3 work targets the **AMD Kria KV260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,248 DSPs, 144 block RAMs,
 64 UltraRAMs, 4 GB of DDR4 and an ARM processor that runs Linux. Vivado 2025.2 supports this part without a
 licence, up to and including the bitstream. `tools/elab.tcl` uses it by default.
