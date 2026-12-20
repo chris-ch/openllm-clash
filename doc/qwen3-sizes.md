@@ -325,14 +325,15 @@ Phase 2 replaces them with synthesis results: so far the rows marked **measured*
 | Softmax and sampler | 5,000 | 20 | 2 |
 | Wide vector buffers (LUT RAM) | 4,000 | 0 | 0 |
 | Hidden state, wide results, SiLU buffers | 500 | 0 | 14 |
-| Attention scores | 200 | 0 | 16 |
+| Attention scores (memory **measured**: 2 UltraRAMs) | 200 | 0 | 0 |
 | Sampling candidates | 1,000 | 0 | 0 |
 | FIFOs, address generation, control | 15,000 | 0 | 16 |
-| **Total** | **56,700** | **232** | **67** |
+| **Total** | **56,700** | **232** | **51** |
 | Available | 117,120 | 1,248 | 144 |
-| Share | 48% | 19% | 47% |
+| Share | 48% | 19% | 35% |
 
-There are also 64 UltraRAM blocks (288 Kb each), of which the INT8 converter uses 2. LUTs are the tightest resource: the published
+There are also 64 UltraRAM blocks (288 Kb each), of which the INT8 converter and the scores use
+2 each. LUTs are the tightest resource: the published
 design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.
 
 ## 10. Test configuration

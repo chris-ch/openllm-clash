@@ -31,3 +31,4 @@ core
 *.jou
 __pycache__
 .venv
+.mypy_cache

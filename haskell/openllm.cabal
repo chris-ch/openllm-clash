@@ -150,10 +150,13 @@ library
       LLaMa2.Types.LayerData
       LLaMa2.Types.ModelConfig
       OpenLLM.Arithmetic
+      OpenLLM.AttentionHead
       OpenLLM.Engine.Engine
       OpenLLM.Engine.Lane
       OpenLLM.Engine.Rescale
+      OpenLLM.Exponential
       OpenLLM.Quantise
+      OpenLLM.Scores
       OpenLLM.ValueSum
       Parser
       Simulation.DRAMBackedAxiSlave
@@ -206,7 +209,9 @@ test-suite openllm-test
       LLaMa2.Memory.WeightsLayoutRoundtripSpec
       LLaMa2.Numeric.OperationsSpec
       LLaMa2.Numeric.RmsNormSeqSpec
+      OpenLLM.AttentionHeadSpec
       OpenLLM.EngineSpec
+      OpenLLM.ExponentialSpec
       OpenLLM.QuantiseSpec
       OpenLLM.Reference
       OpenLLM.ValueSumSpec

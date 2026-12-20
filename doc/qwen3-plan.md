@@ -179,6 +179,9 @@ Keeps the existing tests as the reference while the architecture changes.
       KV260 ([results](qwen3-results.md#shared-engine))
 - [x] Build the INT8 converter and the V accumulation unit, checked against the test vectors: 1,547 and 3,245
       LUTs, 300 MHz ([results](qwen3-results.md#int8-converter-and-v-accumulation-unit))
+- [x] Build the scores and exponentials, and connect them to the engine and the V accumulation unit as a complete
+      attention head, checked against the test vectors: 17,500 LUTs, 300 MHz
+      ([results](qwen3-results.md#attention-head))
 - [ ] Quantise activations to INT8 at the engine input
 - [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
 - [ ] Move the Q·K product onto it and connect the V accumulation unit

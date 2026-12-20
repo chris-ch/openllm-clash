@@ -129,7 +129,7 @@ synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 
 synth-blocks: ## Size and speed of the Qwen3 blocks on the KV260, needs Vivado, about 6 minutes (MHZ=300)
 	$(CONTAINER) ./synth.sh model-nano blocks
-	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum
+	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash

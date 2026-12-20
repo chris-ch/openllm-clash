@@ -13,6 +13,8 @@ from integer import KV_BITS, LAYERS, Integer
 
 OUT = DATA.parent / "haskell" / "test" / "vectors"
 TEXT = "The sky is blue because"
+LONG_TEXT = ("A train leaves at 9:40 and travels 150 km at 60 km/h. It then waits 25 minutes before "
+             "covering the last 80 km at half that speed. When does it arrive?")
 LAYER = 2  # the first token gets its huge values here
 
 
@@ -91,12 +93,23 @@ def main():
 
     (q, k, v, _), _, out = seen["attend"][3]
     last = len(tokens) - 1
-    write("attention", dict(q=q[0][last, 0], q_mantissa=q[1][last, 0], q_exponent=q[2][last, 0],
-                            k=k[0], k_mantissa=k[1], k_exponent=k[2],
-                            v=v[0], v_mantissa=v[1], v_exponent=v[2], y=out[last, 0]))
+    def attention(q, k, v, out, position, head):
+        return dict(q=q[0][position, head], q_mantissa=q[1][position, head], q_exponent=q[2][position, head],
+                    k=k[0], k_mantissa=k[1], k_exponent=k[2],
+                    v=v[0], v_mantissa=v[1], v_exponent=v[2], y=out[position, head])
+    short = attention(q, k, v, out, last, 0)
+    multiplied = list(seen["multiply"])
+    tokens_long = AutoTokenizer.from_pretrained(ORIGINAL)(LONG_TEXT, return_tensors="pt").input_ids[0]
+    x = model.embed(tokens_long)
+    for i in range(LAYER + 1):
+        seen["attend"].clear()
+        x = model.layer(i, x, 0, None)
+    (q, k, v, _), _, out = seen["attend"][5]
+    # The last two cases are the two query heads of one KV head.
+    write("attention", short, *(attention(q, k, v, out, len(tokens_long) - 1, h) for h in (0, 1)))
 
     cases = []
-    for (name, a, *rest), _, y in seen["multiply"]:
+    for (name, a, *rest), _, y in multiplied:
         weights, scales, exponent = model.matrices[name]
         if name.endswith(("q_proj.weight", "down_proj.weight")):
             cases.append(dict(weights=weights[7], scales=scales[7], matrix_exponent=exponent, x=a[0][1],

@@ -352,6 +352,33 @@ alone for the KV260 with Vivado 2025.2 (`make synth-blocks`).
   cost 6,600 LUTs; adding zero once swaps them for free.
 - **Waiting time:** if nothing overlaps, the converter adds about 0.7 ms per token and the V unit 0.2 ms, of 60 ms.
 
+### Attention head
+
+2026-12-20, phase 2. The complete path from Q, K and V to the result, for the two query heads that share a K and V
+head: engine, scores, exponentials and V accumulation unit. Placed and routed alone for the KV260.
+
+| | Complete head | Share of the KV260 |
+| - | ------------ | ------------------ |
+| Clock | 300 MHz met, 0.09 ns to spare | |
+| LUTs | 17,500 | 15% |
+| Registers | 19,210 | 8% |
+| DSPs | 149, of which 134 in the V accumulation unit | 12% |
+| Memory | 1 block RAM, 2 UltraRAMs | 1%, 3% |
+
+The engine in this measurement only multiplies K by Q, so the figures cannot be subtracted from those of the full
+engine.
+
+- **Bit-exact:** it reproduces two query heads of the Python model on a real text. Random tests compare one to three
+  consecutive heads, with gaps, with the reference in plain integers, and one test fills all 8,192 positions.
+- **Deliberate faults:** all four were caught. One, a maximum that restarts a cycle early, was caught only by the
+  random tests.
+- **One unit for both heads:** a position takes two beats, so one multiplier chain and one exponential unit serve
+  both query heads in turn.
+- **Waiting time:** V can start about 25 cycles after the last K beat, when the largest score is known. That is about
+  0.02 ms per token over all 224 K and V heads.
+- **Score memory:** as one memory of 8,192 scores, Vivado chained 14 block RAMs and reached only 282 MHz. Two banks of
+  4,096 fit one UltraRAM each.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [KV260 decision](#board-choice-kv260), but the findings on block RAM and lookup still
