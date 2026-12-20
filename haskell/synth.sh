@@ -27,13 +27,13 @@ block() {
   if [[ -n $ONLY && " $ONLY " != *" $1 "* ]]; then return; fi
   echo "--- $1 ---"
   cabal exec -- clash --verilog \
-    -iproject/openllm \
+    -isrc \
     -hidir "$HI_DIR" \
     -odir  "$HI_DIR" \
     "${EXTENSIONS[@]}" \
     -main-is "$3" \
     -outputdir "$OUT/$1" \
-    "project/openllm/OpenLLM/$2" \
+    "src/OpenLLM/$2" \
     2>&1 | tee "$OUT/$1.log"
 }
 

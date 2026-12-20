@@ -69,7 +69,7 @@ also uses the container, through `tools/hls.sh`.
 
 | Folder | Contents |
 | --- | --- |
-| [`haskell/project/openllm/OpenLLM`](haskell/project/openllm/OpenLLM) | The hardware |
+| [`haskell/src/OpenLLM`](haskell/src/OpenLLM) | The hardware |
 | [`haskell/test`](haskell/test) | Its tests, with vectors from the Python model |
 | [`python`](python) | Quantisation, the exact integer model and evaluation |
 | [`tools`](tools) | Simulation with Verilator, and Vivado scripts |

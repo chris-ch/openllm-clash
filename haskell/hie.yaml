@@ -2,7 +2,7 @@ cradle:
   cabal:
     cabalProject: "./cabal.project"
     components:
-      - path: "project/openllm"
+      - path: "src"
         component: "lib:openllm"
       - path: "test"
         component: "test:openllm-test"

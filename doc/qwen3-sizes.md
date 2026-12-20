@@ -365,7 +365,7 @@ design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers ca
 ## 10. Test configuration
 
 The tests run the same hardware with smaller dimensions, set by `Shape` in
-[`Layout.hs`](../haskell/project/openllm/OpenLLM/Transformer/Layout.hs). Only the number of KV heads and the vocabulary
+[`Layout.hs`](../haskell/src/OpenLLM/Transformer/Layout.hs). Only the number of KV heads and the vocabulary
 are free. The head dimension stays 128, because the blocks are built for it.
 
 | Parameter | Small | Medium | Qwen3-1.7B |

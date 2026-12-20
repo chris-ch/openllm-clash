@@ -85,7 +85,7 @@ library
       OpenLLM.ValueSum
       OpenLLM.VectorUnit
   hs-source-dirs:
-      project/openllm
+      src
   build-depends:
       base
     , clash-prelude

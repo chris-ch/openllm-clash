@@ -311,7 +311,7 @@ No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia,
 
 ## Shared engine
 
-2026-12-20, phase 2. Clash code in [`haskell/project/openllm/OpenLLM/Engine`](../haskell/project/openllm/OpenLLM/Engine).
+2026-12-20, phase 2. Clash code in [`haskell/src/OpenLLM/Engine`](../haskell/src/OpenLLM/Engine).
 One position per pass, 256 multipliers of 5 × 8 bits, with its vector memory and output scaling. Placed and routed
 alone for the KR260 with Vivado 2025.2 (`make synth-blocks`).
 
@@ -409,7 +409,7 @@ product, the rotary encoding and the residual addition. Placed and routed alone 
 
 2026-12-20, phase 2. All blocks connected, with a controller that runs a program of about 30 steps on one engine, one
 attention unit, one vector unit and one INT8 converter. Code in
-[`haskell/project/openllm/OpenLLM/Transformer`](../haskell/project/openllm/OpenLLM/Transformer).
+[`haskell/src/OpenLLM/Transformer`](../haskell/src/OpenLLM/Transformer).
 
 | | Complete layer unit | Share of the KR260 |
 | - | ------------------ | ------------------ |
