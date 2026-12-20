@@ -1,4 +1,7 @@
 {
   // Run the language server in the Haskell container instead of via GHCup.
-  "haskell.serverExecutablePath": "${workspaceFolder}/tools/hls.sh"
+  "haskell.serverExecutablePath": "${workspaceFolder}/tools/hls.sh",
+  // Loading several components at once needs Cabal 3.11 or newer, but GHC 9.8.4 and
+  // haskell/cabal.project.freeze use 3.10.3.0. The default, "multipleComponents", fails.
+  "haskell.sessionLoading": "singleComponent"
 }
