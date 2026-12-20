@@ -238,10 +238,11 @@ checks should use single layers, or Verilator on the generated Verilog.
 ### Phase 5: full synthesis
 
 - [x] Generate Verilog for the complete model
-- [ ] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
+- [x] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
+      ([results](qwen3-results.md#complete-chip))
 - [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
-- [ ] Add the control registers the ARM processor uses to start the accelerator and read tokens
-- [ ] Place and route for the KR260
+- [x] Add the [control registers](qwen3-sizes.md#registers) the ARM processor uses to start the accelerator and read tokens
+- [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, 27% of the LUTs
 
 **Done when** timing closes at 240 MHz or more with the memory adapter included.
 

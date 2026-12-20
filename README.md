@@ -8,7 +8,8 @@ INT8 activations and KV cache, and an 8K context. See the [implementation plan](
 [size specification](doc/qwen3-sizes.md) and [results so far](doc/qwen3-results.md).
 
 > **Status:** the complete Qwen3-1.7B runs in simulated hardware and generates the same text as our
-> quantised model in Python (`make check-model`). It is not connected to a board yet. Its code is in
+> quantised model in Python (`make check-model`). The complete chip for the KR260 is built
+> (`make bitstream`), but has not run on a real board yet. Its code is in
 > [`OpenLLM`](haskell/project/openllm/OpenLLM). Everything below describes the older **Llama 2** version.
 
 <p align="center">

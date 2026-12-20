@@ -8,7 +8,7 @@
 #   - At least 64 GB RAM recommended for MODEL_260K full elaboration
 #
 # Usage:
-#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical|blocks]
+#   ./synth.sh [model-nano|model-260k|model-15m|model-42m|model-110m|model-7b|model-13b|model-70b] [full|hierarchical|blocks [name...]]
 #
 #   full (default): synthesise the complete decoder in one Clash invocation.
 #
@@ -24,7 +24,8 @@
 #       4. layer_runner       (LayerRunner.hs)
 #       5. decoder/topEntity  (Decoder.hs)
 #
-#   blocks: the new blocks for Qwen3 (OpenLLM), which are the same for every model.
+#   blocks [name...]: the new blocks for Qwen3 (OpenLLM), which are the same for every model. All, or only the
+#     named ones.
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
@@ -33,6 +34,7 @@ cd "$(dirname "$0")"
 
 MODEL=${1:-model-260k}
 MODE=${2:-full}
+ONLY=${*:3}
 OUT=../temp/clash-verilog-$MODEL
 
 case $MODEL in
@@ -112,14 +114,20 @@ clash_run() {
   echo "--- [$label] done ---"
 }
 
+# A new block, unless others were asked for by name.
+block() {
+  if [[ -z $ONLY || " $ONLY " == *" $1 "* ]]; then clash_run "$1" "project/openllm/OpenLLM/$2" "$3"; fi
+}
+
 case $MODE in
   blocks)
-    clash_run "engine"    project/openllm/OpenLLM/Engine/Engine.hs engineTop
-    clash_run "quantiser" project/openllm/OpenLLM/Quantise.hs      quantiserTop
-    clash_run "value_sum" project/openllm/OpenLLM/ValueSum.hs      valueSumTop
-    clash_run "attention_head" project/openllm/OpenLLM/AttentionHead.hs attentionHeadTop
-    clash_run "vector_unit" project/openllm/OpenLLM/VectorUnit.hs vectorUnitTop
-    clash_run "transformer" project/openllm/OpenLLM/Transformer/Transformer.hs transformerTop
+    block engine           Engine/Engine.hs             engineTop
+    block quantiser        Quantise.hs                  quantiserTop
+    block value_sum        ValueSum.hs                  valueSumTop
+    block attention_head   AttentionHead.hs             attentionHeadTop
+    block vector_unit      VectorUnit.hs                vectorUnitTop
+    block transformer      Transformer/Transformer.hs   transformerTop
+    block accelerator      Board/Accelerator.hs         acceleratorTop
     ;;
 
   full)

@@ -129,7 +129,7 @@ One address space, byte addresses, every region aligned to 4 KiB.
 
 - Total: 1.39 GB (1.30 GiB), so addresses inside the image need 31 bits and 2 GB of DRAM is enough.
 - The KR260 has 4 GB in two halves of 2 GB. The image goes in the upper half, which starts at
-  `0x8_0000_0000`, and Linux keeps the lower half. The AXI adapter adds this base address.
+  `0x8_0000_0000`, and Linux keeps the lower half. The accelerator adds this base address, which is set in a [register](#registers).
 - Image loaded at start-up (everything before the KV cache): 916,672,512 bytes (917 MB).
 
 ### Inside one layer
@@ -186,7 +186,7 @@ Order: `[layer][KV head][position][element]`.
 | ---- | ----- |
 | Memory ports of the design | 1, shared by weights and KV cache |
 | Data width | 512 bits |
-| Ports on the KR260 | 4 × 128 bits, joined by an adapter outside the Clash design |
+| Ports on the KR260 | 4 × 128 bits (HP0 to HP3), at most 64 beats (1 KiB) per request |
 | Address width | 32 bits (31 used) |
 | Longest burst | **64 beats (4 KiB)** |
 | Bursts to read all weights once | 223,142 |
@@ -194,6 +194,30 @@ Order: `[layer][KV head][position][element]`.
 AXI does not allow a burst to cross a 4 KiB boundary, which at 64 bytes per beat means 64 beats, not
 256. Matrices are contiguous and aligned, so they are read as consecutive 4 KiB bursts regardless of
 where rows start.
+
+`OpenLLM.Board.MemoryPorts` joins the four ports: it cuts each burst into pieces of up to 1 KiB, sends them to the ports
+in turn, and puts the data back in order with a buffer of 4 KiB per port. Writes all use port 0.
+
+### Registers
+
+The processor controls the accelerator through 32-bit registers at physical address `0xA000_0000`:
+
+| Offset | Register | Content |
+| ------ | -------- | ------- |
+| `0x000` | Identification | `0x4F4C4C4D`, "OLLM" |
+| `0x004` | Version | 1 |
+| `0x008` | Control | Write 1 to start a token; ignored while busy |
+| `0x00C` | Status | Bit 0 busy, 1 finished, 2 read error, 3 write error; write 2 to clear "finished" |
+| `0x010` | Token | 0 to 151,935 |
+| `0x014` | Position | 0 to 8,191 |
+| `0x018` | Options | Bit 0: compute the candidates; bits 12 to 8: number of layers, 28 |
+| `0x01C` | Image | Physical address of the model image, divided by 4,096; change it only when not busy |
+| `0x020` | Cycles | Clock cycles of the last token |
+| `0x024` | Beats | Beats of 64 bytes read for the last token |
+| `0x100` + 8 *i* | Candidate *i* | Bit 31 valid, bits 17 to 0 token; best first, *i* from 0 to 19 |
+| `0x104` + 8 *i* | Its logit | Signed, 8 fraction bits |
+
+The interrupt to the processor is the "finished" bit. Only a reset clears the error bits.
 
 ## 6. On-chip buffers
 

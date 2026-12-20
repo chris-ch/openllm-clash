@@ -14,7 +14,7 @@ The first product target is **Qwen3-1.7B**, with thinking mode. Work is planned 
 - Activations: INT8 at the multipliers, 32-bit hidden state between layers
 - Compute: one shared engine with 256 multipliers, plus a 128-multiplier unit for V
 - Memory access: one 512-bit AXI port, bursts of at most 64 beats (4 KiB)
-- Addressing: 32 bits inside the 1.39 GB image; an adapter adds the board's base address
+- Addressing: 32 bits inside the 1.39 GB image; the accelerator adds the board's base address, set in a register
 
 **Performance target** (estimates for the KR260)
 

@@ -5,6 +5,7 @@ MODEL ?= model-260k
 MODE  ?= full
 ARGS  ?=
 MHZ   ?= 300
+CHIP_MHZ ?= 250
 
 CONTAINER := tools/container.sh
 IMAGE     := openllm-haskell:local
@@ -25,7 +26,7 @@ PYTHON  := uv run --project python python
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
-.PHONY: help image build run test test-full synth synth-blocks image-model check-model shell \
+.PHONY: help image build run test test-full synth synth-blocks image-model check-model bitstream shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -131,15 +132,19 @@ synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 
 synth-blocks: ## Size and speed of the Qwen3 blocks on the KR260, needs Vivado, about 6 minutes (MHZ=300)
 	$(CONTAINER) ./synth.sh model-nano blocks
-	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer
+	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer accelerator
 
 image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
 	$(PYTHON) python/image.py
 
 check-model: image-model ## Let simulated hardware generate text and compare it, about 10 minutes (PROMPT=, NEW=)
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW)
-	$(CONTAINER) ./synth.sh model-nano blocks
+	$(CONTAINER) ./synth.sh model-nano blocks accelerator
 	tools/simulate-model.sh
+
+bitstream: ## Build the complete chip for the KR260, to temp/board/openllm.bit, needs Vivado (CHIP_MHZ=)
+	$(CONTAINER) ./synth.sh model-nano blocks accelerator
+	tools/build-board.sh $(CHIP_MHZ)
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash

@@ -456,7 +456,33 @@ output projection, and keeps the 20 best candidates for the next token.
   and top-p. That is little work once per token, and saves an estimated 5,000 LUTs.
 - **Leading zeros again:** a 32-bit count in the INT8 converter held the first version at 292 MHz.
 
-Still missing: the connection to the KR260's memory ports and ARM processor, and the host software.
+### Complete chip
+
+2026-12-20, phase 5. The model with its four memory ports and control registers (`OpenLLM.Board`), connected to the ARM
+processor. Built up to the bitstream for the KR260 (`make bitstream`, about 10 minutes).
+
+| | Complete chip | Share of the KR260 |
+| - | ------------- | ------------------ |
+| Clock | 250 MHz met, with 0.073 ns to spare | Needed: 240 MHz |
+| LUTs | 32,109 | 27% |
+| Registers | 36,362 | 16% |
+| DSPs | 190 | 15% |
+| Memory | 24.5 block RAMs, 6 UltraRAMs | 17%, 9% |
+
+- **Same answers:** the complete model in simulated hardware, now controlled only through its registers and reading
+  through the four ports, gives the same 20 candidates as the Python model (`make check-model`). It runs twice: with a
+  steady memory, and with one that pauses and answers late at random. 40 candidates each, 0 wrong.
+- **Little time lost:** 14.87 million cycles per token with output, against 14.85 with a simplified memory. At 250 MHz
+  that is 59 ms, or 16.8 tokens/s. A prompt token takes 12.27 million cycles, 49 ms.
+- **Slow memory:** with the random pauses a token takes 19.8 million cycles, 12.6 tokens/s. That is a stress test, not a
+  forecast.
+- **Reading:** 6,400 beats in 6,556 cycles at a delay of 100 cycles, so 98% of the possible speed.
+- **The accelerator alone** reaches 304 MHz with 31,531 LUTs. Ports and registers add about 2,400 LUTs to the model.
+- **Tests catch errors:** four deliberate faults (buffer overflow, writes reported too early, pieces out of order, a start
+  while busy) each made a test fail.
+
+Not checked: anything on a real board. That includes the real delay and bandwidth of the memory, whether HP1 and HP2
+hinder each other, and Linux leaving the upper 2 GB free. Still missing: the host software.
 
 ## Device choice and use of block RAM
 

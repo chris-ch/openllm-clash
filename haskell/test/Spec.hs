@@ -8,6 +8,7 @@ import qualified LLaMa2.Numeric.OperationsSpec (spec)
 import qualified LLaMa2.Numeric.RmsNormSeqSpec (spec)
 import qualified LLaMa2.Layer.TransformerLayer.ControlOneHeadSpec (spec)
 import qualified OpenLLM.AttentionHeadSpec (spec)
+import qualified OpenLLM.BoardSpec (spec)
 import qualified OpenLLM.CandidatesSpec (spec)
 import qualified OpenLLM.EngineSpec (spec)
 import qualified OpenLLM.ExponentialSpec (spec)
@@ -29,6 +30,7 @@ import qualified LLaMa2.Layer.Attention.WeightLoaderDebugSpec (spec)
 main :: IO ()
 main = hspec $ do
   OpenLLM.AttentionHeadSpec.spec
+  OpenLLM.BoardSpec.spec
   OpenLLM.CandidatesSpec.spec
   OpenLLM.EngineSpec.spec
   OpenLLM.ExponentialSpec.spec

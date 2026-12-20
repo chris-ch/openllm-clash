@@ -151,6 +151,10 @@ library
       LLaMa2.Types.ModelConfig
       OpenLLM.Arithmetic
       OpenLLM.AttentionHead
+      OpenLLM.Board.Accelerator
+      OpenLLM.Board.Axi
+      OpenLLM.Board.MemoryPorts
+      OpenLLM.Board.Registers
       OpenLLM.Candidates
       OpenLLM.Engine.Engine
       OpenLLM.Engine.Lane
@@ -216,6 +220,7 @@ test-suite openllm-test
       LLaMa2.Numeric.OperationsSpec
       LLaMa2.Numeric.RmsNormSeqSpec
       OpenLLM.AttentionHeadSpec
+      OpenLLM.BoardSpec
       OpenLLM.CandidatesSpec
       OpenLLM.EngineSpec
       OpenLLM.ExponentialSpec
