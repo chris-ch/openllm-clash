@@ -1,14 +1,14 @@
--- | The steps of one layer, for one token.
-module OpenLLM.Layer.Program
+-- | The steps of the whole model, for one token.
+module OpenLLM.Transformer.Program
   ( Instruction(..), Constants(..), Step(..), Source(..), Target(..), Span(..), program
   , headNormsPlace, rotaryPlace
   ) where
 
 import Clash.Prelude
-import OpenLLM.Layer.Layout (Matrix(..))
+import OpenLLM.Transformer.Layout (Matrix(..))
 
 -- | What a load puts into the memory for constants.
-data Constants = LoadAttentionNorm | LoadFeedNorm | LoadHeadNorms | LoadRotary
+data Constants = LoadHeader | LoadFinalNorm | LoadAttentionNorm | LoadFeedNorm | LoadHeadNorms | LoadRotary
   deriving (Generic, NFDataX, Show, Eq)
 
 data Step
@@ -31,11 +31,14 @@ data Span = OneHead | WholeModel
 data Instruction
   = Load Constants
   | Elementwise Step Source Target Span
-  | Multiply Matrix        -- ^ INT8 activations times a matrix; see 'OpenLLM.Layer.Layer' for where results go
+  | Embed                  -- ^ put the row of the token into the hidden state
+  | Multiply Matrix        -- ^ INT8 activations times a matrix; see "OpenLLM.Transformer.Transformer" for where results go
   | Flush                  -- ^ wait until K and V are in DRAM
   | Attend                 -- ^ one KV head and its two query heads; results go to the wide memory
-  | EachQueryHead (Unsigned 5)  -- ^ go back to this instruction for the next head, until the last one
-  | EachKVHead (Unsigned 5)
+  | EachQueryHead (Unsigned 6)  -- ^ go back to this instruction for the next head, until the last one
+  | EachKVHead (Unsigned 6)
+  | EachLayer (Unsigned 6)
+  | StopUnlessWanted       -- ^ end here if nobody needs the next token, as for most of a prompt
   | Finish
   deriving (Generic, NFDataX, Show, Eq)
 
@@ -44,31 +47,35 @@ headNormsPlace, rotaryPlace :: Unsigned 10
 headNormsPlace = 512
 rotaryPlace = 576
 
-program :: Vec 32 Instruction
-program = attention ++ feedForward ++ repeat Finish
+program :: Vec 64 Instruction
+program = begin ++ attention ++ feedForward ++ end ++ repeat Finish
  where
+  begin
+    =  Load LoadHeader
+    :> Embed
+    :> Nil
   attention
-    =  Load LoadAttentionNorm
+    =  Load LoadAttentionNorm                                                    -- 2
     :> Load LoadHeadNorms
     :> Load LoadRotary
     :> Elementwise Measuring FromHidden Nowhere WholeModel
     :> Elementwise (Normalising 0) FromHidden ToActivations WholeModel
     :> Multiply Query
-    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 6
+    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 8
     :> Elementwise (Normalising headNormsPlace) FromWide ToWide OneHead
     :> Elementwise Rotating FromWide ToQuery OneHead
-    :> EachQueryHead 6
+    :> EachQueryHead 8
     :> Multiply Key
-    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 11
+    :> Elementwise Measuring FromWide Nowhere OneHead                            -- 13
     :> Elementwise (Normalising (headNormsPlace + 32)) FromWide ToWide OneHead
     :> Elementwise Rotating FromWide ToKey OneHead
-    :> EachKVHead 11
+    :> EachKVHead 13
     :> Multiply Value
-    :> Elementwise Passing FromWide ToValue OneHead                              -- 16
-    :> EachKVHead 16
+    :> Elementwise Passing FromWide ToValue OneHead                              -- 18
+    :> EachKVHead 18
     :> Flush
-    :> Attend                                                                    -- 19
-    :> EachKVHead 19
+    :> Attend                                                                    -- 21
+    :> EachKVHead 21
     :> Elementwise Passing FromWide ToActivations WholeModel
     :> Multiply Output
     :> Nil
@@ -79,4 +86,12 @@ program = attention ++ feedForward ++ repeat Finish
     :> Multiply Gate
     :> Multiply Up
     :> Multiply Down
+    :> EachLayer 2
+    :> Nil
+  end
+    =  StopUnlessWanted
+    :> Load LoadFinalNorm
+    :> Elementwise Measuring FromHidden Nowhere WholeModel
+    :> Elementwise (Normalising 0) FromHidden ToActivations WholeModel
+    :> Multiply Embedding
     :> Nil

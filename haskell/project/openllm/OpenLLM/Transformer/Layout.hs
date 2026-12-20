@@ -1,20 +1,23 @@
 {-# LANGUAGE NoStarIsType #-}
 -- | Where everything is in DRAM (doc/qwen3-sizes.md, sections 4 and 5). All addresses count beats of 64 bytes.
-module OpenLLM.Layer.Layout
+module OpenLLM.Transformer.Layout
   ( Shape(..), qwen3, modelSize, feedSize
-  , Address, Matrix(..), Part(..), rows, columns, scaleBeats, dataBeats, matrixBeats
+  , Address, Matrix(..), Part(..), layerMatrices, rows, columns, scaleBeats, dataBeats, matrixBeats
   , offset, layerStride, normBeats
-  , rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt
+  , headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt
   ) where
 
 import Clash.Prelude
 
 -- | Everything else follows: two query heads of 128 elements per KV head, and an FFN three times as wide as
 -- the model. Memories always have the full size, so this only changes where the counters stop.
-newtype Shape = Shape { kvHeads :: Int }
+data Shape = Shape
+  { kvHeads    :: Int
+  , vocabulary :: Int
+  }
 
 qwen3 :: Shape
-qwen3 = Shape 8
+qwen3 = Shape 8 151936
 
 modelSize, feedSize :: Shape -> Int
 modelSize s = 256 * kvHeads s
@@ -22,8 +25,8 @@ feedSize s = 3 * modelSize s
 
 type Address = Unsigned 26
 
--- | In the order of their exponents in DRAM.
-data Matrix = Query | Key | Value | Output | Gate | Down | Up
+-- | The matrices of a layer in the order of their exponents in DRAM, then the one that all layers share.
+data Matrix = Query | Key | Value | Output | Gate | Down | Up | Embedding
   deriving (Generic, NFDataX, Show, Eq, Enum, Bounded)
 
 data Part
@@ -32,6 +35,9 @@ data Part
   | FeedNorm
   | Weights Matrix
   deriving (Generic, NFDataX, Show, Eq)
+
+layerMatrices :: [Matrix]
+layerMatrices = [Query, Key, Value, Output, Gate, Down, Up]
 
 rows, columns, scaleBeats, dataBeats, matrixBeats :: Shape -> Matrix -> Int
 rows s m = case m of
@@ -42,6 +48,7 @@ rows s m = case m of
   Gate   -> feedSize s
   Down   -> modelSize s
   Up     -> feedSize s
+  Embedding -> vocabulary s
 columns s m = if m == Down then feedSize s else modelSize s
 scaleBeats s m = (columns s m + 2047) `div` 2048
 dataBeats s m = columns s m `div` 128
@@ -65,6 +72,7 @@ offset s part = case part of
   Weights Gate   -> gate
   Weights Down   -> down
   Weights Up     -> up
+  Weights Embedding -> 0  -- not in a layer
  where
   query  = aligned (normBeats s)
   key    = query + aligned (matrixBeats s Query)
@@ -82,7 +90,10 @@ aligned n = (n + 63) `div` 64 * 64
 layerStride :: Shape -> Int
 layerStride s = offset s (Weights Up) + aligned (matrixBeats s Up)
 
-rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt :: Int
+headerAt, embeddingAt, finalNormAt, rotaryAt, layersAt, keysAt, valuesAt, keyScalesAt, valueScalesAt :: Int
+headerAt      = 0  -- its first byte is the exponent of the embedding
+embeddingAt   = 0x00001000 `div` 64
+finalNormAt   = 0x09DA7000 `div` 64
 rotaryAt      = 0x09DA9000 `div` 64
 layersAt      = 0x09FA9000 `div` 64
 keysAt        = 0x36A35000 `div` 64

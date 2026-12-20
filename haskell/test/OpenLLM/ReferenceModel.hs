@@ -1,12 +1,12 @@
--- | A complete layer in plain integers, put together from the steps of "OpenLLM.Reference", and its image in
+-- | The complete model in plain integers, put together from the steps of "OpenLLM.Reference", and its image in
 -- DRAM (doc/qwen3-sizes.md).
-module OpenLLM.ReferenceLayer
-  ( Tables(..), MatrixData(..), Model(..), Scaled, Caches, runLayer, image, cacheImage, rotary, randomModel
+module OpenLLM.ReferenceModel
+  ( Tables(..), MatrixData(..), Layer(..), Model(..), Scaled, Caches, runModel, image, cacheImage, rotary, randomModel
   ) where
 
 import Data.Bits (shiftL, (.&.), (.|.))
-import Data.List (foldl', transpose)
-import OpenLLM.Layer.Layout
+import Data.List (foldl', mapAccumL, sortOn, transpose)
+import OpenLLM.Transformer.Layout
 import OpenLLM.Reference
 import Prelude
 import Test.QuickCheck (Gen, choose, vectorOf)
@@ -16,10 +16,12 @@ data Tables = Tables { roots :: ([Integer], [Integer]), curve, powers :: [Intege
 -- | Rows of weights and group scales, as in the original model, and the exponent.
 data MatrixData = MatrixData { matrixRows :: [([Integer], [Integer])], matrixExponent :: Int }
 
-data Model = Model
+data Layer = Layer
   { attentionNorm, queryNorm, keyNorm, feedNorm :: [Integer]
   , matrixOf :: Matrix -> MatrixData
   }
+
+data Model = Model { embedding :: MatrixData, finalNorm :: [Integer], modelLayers :: [Layer] }
 
 type Scaled = ([Integer], Integer, Int)
 
@@ -35,16 +37,29 @@ rotary :: Int -> [(Integer, Integer)]
 rotary p = [(fixed (cos a), fixed (sin a)) | i <- [0 .. 63 :: Int], let a = fromIntegral p * 1e6 ** (negate (fromIntegral i) / 64)]
  where fixed v = floor (v * 16384 + 0.5 :: Double)
 
+-- | One token. New K and V are added to the caches of each layer. The 20 best candidates: token and logit.
+runModel :: Tables -> Model -> [Caches] -> Int -> ([Caches], [(Int, Integer)])
+runModel tables Model{..} caches token = (caches', take 20 (sortOn (negate . snd) (zip [0 ..] logits)))
+ where
+  (weights, scales) = matrixRows embedding !! token
+  x0 = [rnd (w * s) (negate (matrixExponent embedding) - 16) | (w, s) <- zip weights (concatMap (replicate 32) scales)]
+  (x, caches') = mapAccumL (\v (layer, c) -> let (c', v') = runLayer tables layer c v in (v', c')) x0 (zip modelLayers caches)
+  logits = product' 8 embedding (quantise 16 (rmsnorm (roots tables) x finalNorm))
+
+-- | Matrix times an INT8 vector, with the given number of fraction bits.
+product' :: Int -> MatrixData -> Scaled -> [Integer]
+product' fraction MatrixData{..} (q, mantissa, e) =
+  [ sat (16 + fraction) (rnd (total * mantissa) (e - matrixExponent + 16 - fraction))
+  | (ws, ss) <- matrixRows
+  , let total = foldl' (+) 0 (zipWith (*) ss (map sum (chunks 32 (zipWith (*) ws q)))) ]
+
 -- | New K and V are added to the caches. The position is the length of the caches.
-runLayer :: Tables -> Model -> Caches -> [Integer] -> (Caches, [Integer])
-runLayer Tables{..} Model{..} caches x = (caches', zipWith add x' (multiply Down gated))
+runLayer :: Tables -> Layer -> Caches -> [Integer] -> (Caches, [Integer])
+runLayer Tables{..} Layer{..} caches x = (caches', zipWith add x' (multiply Down gated))
  where
   add a b = sat 32 (a + b)
   position = length (fst (head caches))
-  multiply m (q, mantissa, e) =
-    [ sat 32 (rnd (total * mantissa) (e - matrixExponent (matrixOf m)))
-    | (ws, ss) <- matrixRows (matrixOf m)
-    , let total = foldl' (+) 0 (zipWith (*) ss (map sum (chunks 32 (zipWith (*) ws q)))) ]
+  multiply m = product' 16 (matrixOf m)
   turned v = let (as, bs) = unzip (zipWith rotate (rotary position) (uncurry zip (splitAt 64 v))) in as ++ bs
   normal = rmsnorm roots
 
@@ -67,20 +82,27 @@ beats width xs = map (foldr (\v rest -> (rest `shiftL` width) .|. (v .&. (1 `shi
 paired :: [a] -> [a]
 paired = concatMap (concat . transpose . chunks 64) . chunks 128
 
--- | Beats of one layer and their addresses.
-image :: Shape -> Int -> Model -> [(Int, Integer)]
-image shape number Model{..} = concat
+-- | Beats of the model and their addresses.
+image :: Shape -> Model -> [(Int, Integer)]
+image shape Model{..} = concat
+  (zip [embeddingAt ..] (matrixImage (matrixRows embedding)) : zip [finalNormAt ..] (beats 32 finalNorm)
+   : [(headerAt, fromIntegral (matrixExponent embedding) .&. 255)] : zipWith (layerImage shape) [0 ..] modelLayers)
+
+matrixImage :: [([Integer], [Integer])] -> [Integer]
+matrixImage rs = concat [beats 8 ss ++ beats 4 ws | (ws, ss) <- rs]
+
+layerImage :: Shape -> Int -> Layer -> [(Int, Integer)]
+layerImage shape number Layer{..} = concat
   [ part AttentionNorm (beats 32 attentionNorm)
   , part HeadNorms (beats 32 (paired queryNorm ++ paired keyNorm)
-                    ++ beats 8 [fromIntegral (matrixExponent (matrixOf m)) | m <- [minBound .. maxBound]])
+                    ++ beats 8 [fromIntegral (matrixExponent (matrixOf m)) | m <- layerMatrices])
   , part FeedNorm (beats 32 feedNorm)
-  , concat [ part (Weights m) (concat [beats 8 ss ++ beats 4 ws | (ws, ss) <- order m (matrixRows (matrixOf m))])
-           | m <- [minBound .. maxBound] ] ]
+  , concat [ part (Weights m) (matrixImage (order m (matrixRows (matrixOf m)))) | m <- layerMatrices ] ]
  where
   part p = zip [layersAt + number * layerStride shape + offset shape p ..]
   order m = if m `elem` [Query, Key] then paired else id
 
--- | K and V of earlier positions, and cos and sin for the next ones.
+-- | K and V of earlier positions in one layer, and cos and sin for the next ones.
 cacheImage :: Shape -> Int -> Caches -> [(Int, Integer)]
 cacheImage shape number caches = concat
   [ vectors keysAt (map (\(v, m, e) -> (paired v, m, e)) ks) keyScalesAt ++ vectors valuesAt vs valueScalesAt
@@ -92,14 +114,23 @@ cacheImage shape number caches = concat
   ++ concat [ zip [rotaryAt + 4 * p ..] (beats 16 (concat [[c, s] | (c, s) <- rotary p])) | p <- [0 .. length (fst (head caches)) + 4] ]
 
 -- | Random weights with exponents that keep all values at realistic sizes.
-randomModel :: Shape -> Gen Model
-randomModel shape = do
-  matrices <- mapM matrix [minBound .. maxBound]
-  Model <$> norm (modelSize shape) <*> norm 128 <*> norm 128 <*> norm (modelSize shape)
+randomModel :: Shape -> Int -> Gen Model
+randomModel shape count = do
+  MatrixData rs _ <- randomMatrix shape Embedding
+  Model (MatrixData rs (-10)) <$> randomNorm (modelSize shape) <*> vectorOf count (randomLayer shape)
+
+randomNorm :: Int -> Gen [Integer]
+randomNorm n = vectorOf n (choose (300000, 3000000))
+
+randomMatrix :: Shape -> Matrix -> Gen MatrixData
+randomMatrix shape m = do
+  rs <- vectorOf (rows shape m) ((,) <$> vectorOf (columns shape m) (choose (-8, 7)) <*> vectorOf (columns shape m `div` 32) (choose (1, 255)))
+  e <- choose (-14, -12)
+  pure (MatrixData rs (if m == Down then e - 2 else e))
+
+randomLayer :: Shape -> Gen Layer
+randomLayer shape = do
+  matrices <- mapM (randomMatrix shape) layerMatrices
+  Layer <$> norm (modelSize shape) <*> norm 128 <*> norm 128 <*> norm (modelSize shape)
         <*> pure (\m -> matrices !! fromEnum m)
- where
-  norm n = vectorOf n (choose (300000, 3000000))
-  matrix m = do
-    rs <- vectorOf (rows shape m) ((,) <$> vectorOf (columns shape m) (choose (-8, 7)) <*> vectorOf (columns shape m `div` 32) (choose (1, 255)))
-    e <- choose (-14, -12)
-    pure (MatrixData rs (if m == Down then e - 2 else e))
+ where norm = randomNorm

@@ -32,7 +32,7 @@ and the code disagree, the code is right and this page needs fixing. Test result
 | Rotary cos and sin | S2.14 | 16 |
 | Softmax exponential | U1.17 | 18 |
 | Exponential × V scale | U9.17 | 26 |
-| Logit of a sampling candidate | S8.8 | 16 |
+| Logit of a sampling candidate | S16.8 | 24 |
 
 ## Steps
 
@@ -52,7 +52,7 @@ The value of `x` is then about `q × m / 2^e`, in units of 2^-16.
 
 1. Each group of 32: sum of weight × activation (16 bits), times the group scale (24 bits).
 2. The row sum `a` adds all groups (32 bits). It cannot overflow.
-3. Result in S16.16: `round(a × m, e - E)`. Logits in S8.8: `round(a × m, e - E + 8)`.
+3. Result in S16.16: `round(a × m, e - E)`. Logits in S16.8: `round(a × m, e - E + 8)`.
 
 The embedding lookup is `round(weight × scale, -E - 16)`.
 

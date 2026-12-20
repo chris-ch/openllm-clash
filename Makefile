@@ -16,6 +16,8 @@ FLAGS := $(if $(filter model-260k,$(MODEL)),-f model-260k,-f $(MODEL) -f -model-
 LLM      ?= w4a8
 GROUP    ?= 32
 PER_SET  ?= 20
+PROMPT   ?= The capital of France is
+NEW      ?= 4
 REVISION := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
 
 PYTHON  := uv run --project python python
@@ -23,7 +25,7 @@ PYTHON  := uv run --project python python
 LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python/formats/$(LLM).json),data/quantized/$(LLM)))
 
 .DEFAULT_GOAL := help
-.PHONY: help image build run test test-full synth synth-blocks check-layer shell \
+.PHONY: help image build run test test-full synth synth-blocks image-model check-model shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -129,12 +131,15 @@ synth: ## Generate Verilog (MODEL=, MODE=full or hierarchical)
 
 synth-blocks: ## Size and speed of the Qwen3 blocks on the KV260, needs Vivado, about 6 minutes (MHZ=300)
 	$(CONTAINER) ./synth.sh model-nano blocks
-	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit layer
+	tools/synth-blocks.sh $(MHZ) engine quantiser value_sum attention_head vector_unit transformer
 
-check-layer: ## Simulate one full-size layer with real weights, needs Vivado and the model, takes some minutes
+image-model: ## Write the model as the hardware reads it, to data/image/model.bin (917 MB)
+	$(PYTHON) python/image.py
+
+check-model: image-model ## Let simulated hardware generate text and compare it, about 10 minutes (PROMPT=, NEW=)
+	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW)
 	$(CONTAINER) ./synth.sh model-nano blocks
-	$(PYTHON) python/layer_vectors.py
-	tools/simulate-layer.sh
+	tools/simulate-model.sh
 
 shell: ## Open a shell in the container
 	$(CONTAINER) bash

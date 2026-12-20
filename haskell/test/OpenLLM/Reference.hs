@@ -61,7 +61,7 @@ rmsnorm (low, high) xs ws = [sat 32 (rnd (sat 32 (rnd (x * y) (8 + half)) * w) 2
   n = length xs
   s = sum [rnd (x * x) 10 | x <- xs] + constant
   p = len s - 22 - logarithm
-  (constant, logarithm) = case n of { 128 -> (537, 7); 512 -> (2147, 9); 2048 -> (8590, 11); _ -> error "size of the norm" }
+  (constant, logarithm) = case n of { 128 -> (537, 7); 256 -> (1074, 8); 512 -> (2147, 9); 2048 -> (8590, 11); _ -> error "size of the norm" }
   odd' = p `mod` 2
   top = if len s >= 19 then s `shiftR` (len s - 19) else s `shiftL` (19 - len s)
   index = fromInteger ((top `shiftR` 10) .&. 255)

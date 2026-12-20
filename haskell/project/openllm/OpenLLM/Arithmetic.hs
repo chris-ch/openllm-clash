@@ -1,7 +1,7 @@
 {-# LANGUAGE NoStarIsType #-}
 -- | Small pipelined building blocks with the rounding rules of doc/qwen3-numerics.md.
 module OpenLLM.Arithmetic
-  ( saturate, roundShift, divider, after, later
+  ( saturate, leadingZeros, roundShift, divider, after, later
   ) where
 
 import Clash.Prelude
@@ -13,6 +13,15 @@ saturate x
   | x < 0            = minBound
   | otherwise        = maxBound
  where kept = resize x
+
+-- | Leading zeros of 32 bits, counted within each byte first. 'countLeadingZeros' becomes one long chain of
+-- logic, which is too slow. The result for 0 is 31.
+leadingZeros :: Unsigned 32 -> Unsigned 5
+leadingZeros x = bitCoerce (foldr (\(i, b) rest -> if b /= 0 then (i, inByte b) else rest) (3 :: Unsigned 2, 7) (zip (0 :> 1 :> 2 :> 3 :> Nil) bytes))
+ where
+  bytes = bitCoerce x :: Vec 4 (BitVector 8)
+  inByte :: BitVector 8 -> Unsigned 3
+  inByte b = fromIntegral (countLeadingZeros b)
 
 -- | Delay a flag, for matching the latency of a pipeline.
 after :: HiddenClockResetEnable dom => SNat n -> Signal dom Bool -> Signal dom Bool

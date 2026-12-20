@@ -216,17 +216,18 @@ current 260K reference values assume 32-bit activations, so they must be regener
 
 4a. Host software
 
-- [ ] Converter from safetensors to the DRAM image, including the RoPE reordering
+- [x] Converter from the quantised model to the DRAM image, including the RoPE reordering (`make image-model`)
 - [ ] Tokenizer, checked against the Hugging Face tokenizer on a mixed-language sample
 - [ ] Chat template, stop tokens, and a clean stop at 8,192 tokens
 
 4b. Hardware
 
-- [ ] Add `model-qwen3-nano` ([dimensions](qwen3-sizes.md#10-test-configuration)) and
-      `model-qwen3-1b7` configurations
+- [x] Small and full-size configurations: `Shape` in `OpenLLM.Transformer.Layout`, instead of `model-qwen3-nano`
 - [x] Add QK-Norm
-- [ ] Skip the output projection for all prompt tokens except the last
-- [ ] Replace the logits buffer with a sorted list of the 20 best candidates
+- [x] Skip the output projection for all prompt tokens except the last
+- [x] Replace the logits buffer with a sorted list of the 20 best candidates; the random choice moves to the ARM processor
+- [x] Run the complete model in simulated hardware (`make check-model`): it generates the same text as the Python model
+      ([results](qwen3-results.md#complete-model))
 
 **Done when** `model-qwen3-nano` matches the Python model exactly, and the Python model running the
 converted 1.7B image generates the same text as the phase 1 model.
@@ -236,7 +237,7 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 ### Phase 5: full synthesis
 
-- [ ] Generate Verilog for `model-qwen3-1b7`
+- [x] Generate Verilog for the complete model
 - [ ] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
 - [ ] Reserve the upper 2 GB of memory for the accelerator in the Linux device tree
 - [ ] Add the control registers the ARM processor uses to start the accelerator and read tokens

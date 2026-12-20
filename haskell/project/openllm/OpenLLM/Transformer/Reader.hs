@@ -1,13 +1,13 @@
 -- | Turns a read job into bursts of at most 64 beats that stay within 4 KiB.
-module OpenLLM.Layer.Reader
+module OpenLLM.Transformer.Reader
   ( ReadJob(..), Burst(..), reader
   ) where
 
 import Clash.Prelude
-import OpenLLM.Layer.Layout
+import OpenLLM.Transformer.Layout
 
 data ReadJob
-  = Range Address (Unsigned 17)
+  = Range Address (Unsigned 22)
     -- ^ first beat, number of beats (at least 1)
   | Cache (Unsigned 8) (Unsigned 13)
     -- ^ One KV head, counted over all layers, up to the given position: all of K, then all of V. Each 32 positions
@@ -21,7 +21,7 @@ data Burst = Burst
 
 data State
   = Resting
-  | Reading Address (Unsigned 17)
+  | Reading Address (Unsigned 22)
   | Caching Bool Bool (Unsigned 8) (Unsigned 8) (Unsigned 13)
     -- ^ V instead of K, vectors instead of scales, KV head, which 32 positions, newest position
   deriving (Generic, NFDataX, Show, Eq)
@@ -45,7 +45,7 @@ reader job accept = request
   step _ _ s = s
 
   size a n = if n < room then truncateB n else truncateB room :: Unsigned 7
-   where room = 64 - zeroExtend (truncateB a :: Unsigned 6) :: Unsigned 17
+   where room = 64 - zeroExtend (truncateB a :: Unsigned 6) :: Unsigned 22
 
   advance s = case s of
     Reading a n

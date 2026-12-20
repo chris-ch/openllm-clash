@@ -61,7 +61,7 @@ The exact arithmetic, including rounding and tables, is in [qwen3-numerics.md](q
 | Attention score | `SFixed 16 16` | 32 |
 | Softmax exponential | `UFixed 1 17`, 0 to 1 | 18 |
 | Exponential × V scale | `UFixed 9 17` | 26 |
-| Logit of a sampling candidate | `SFixed 8 8`, ±128 | 16 |
+| Logit of a sampling candidate | `SFixed 16 8` | 24 |
 | Token identifier | Unsigned | 18 |
 
 Fallbacks if one scale per activation vector is too coarse: one scale per 32 activations
@@ -116,7 +116,7 @@ One address space, byte addresses, every region aligned to 4 KiB.
 
 | Region | Start | Size (bytes) |
 | ------ | ----- | ------------ |
-| Header (matrix exponents, configuration) | `0x00000000` | 4,096 |
+| Header (first byte: exponent of the embedding) | `0x00000000` | 4,096 |
 | Embedding / output | `0x00001000` | 165,306,368 |
 | Final norm | `0x09DA7000` | 8,192 |
 | Rotary cos and sin | `0x09DA9000` | 2,097,152 |
@@ -178,7 +178,7 @@ Order: `[layer][KV head][position][element]`.
 - The beat after the K-norm weights holds the exponents of the layer's 7 matrices, one byte each: Q, K, V, WO, W1, W2, W3.
 - A K or V scale is 16 bits: the mantissa in the low 11, the exponent in the high 5.
 
-[`python/layer_vectors.py`](../python/layer_vectors.py) writes a layer in this format.
+[`python/image.py`](../python/image.py) writes the complete model in this format (`make image-model`).
 
 ### AXI
 
@@ -208,7 +208,7 @@ where rows start.
 | Weighted V accumulators, 2 query heads | 2 × 128 × 48 | 12,288 |
 | Group scales for one row | 192 × 8 | 1,536 |
 | Rotary cos and sin, current position | 128 × 16 | 2,048 |
-| Sampling candidates (logit and token) | 20 × 34 | 680 |
+| Sampling candidates (logit and token) | 20 × 42 | 840 |
 | Read FIFO | 512 × 512 | 262,144 |
 | Write FIFO | 512 × 512 | 262,144 |
 | Matrix exponents | 197 × 8 | 1,576 |
@@ -272,7 +272,7 @@ without an operating system.
 | Read output projection | 10.8 ms |
 | Read KV cache at 8,192 positions | 31.1 ms |
 | Vector work and waiting, not overlapped (**measured**: 19,547 cycles per layer) | 2.3 ms |
-| Sampling from 20 candidates | Under 0.1 ms |
+| Sampling from 20 candidates, on the ARM processor | Under 0.1 ms |
 
 | Tokens in context | Time per token | Tokens/s |
 | ----------------- | -------------- | -------- |
@@ -328,28 +328,29 @@ Phase 2 replaces them with synthesis results: so far the rows marked **measured*
 
 | Block | LUTs | DSPs | BRAM36 |
 | ----- | ---- | ---- | ------ |
-| Complete layer unit: engine, attention, vector unit, INT8 converter, all their buffers (**measured**) | 26,285 | 189 | 17 |
-| Sampler | 5,000 | 20 | 2 |
-| Sampling candidates | 1,000 | 0 | 0 |
-| FIFOs, memory ports, remaining control | 15,000 | 0 | 16 |
-| **Total** | **47,300** | **209** | **35** |
+| Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers (**measured**) | 29,125 | 190 | 17 |
+| FIFOs, memory ports, registers for the ARM processor | 15,000 | 0 | 16 |
+| **Total** | **44,100** | **190** | **33** |
 | Available | 117,120 | 1,248 | 144 |
-| Share | 40% | 17% | 24% |
+| Share | 38% | 15% | 23% |
 
-There are also 64 UltraRAM blocks (288 Kb each), of which the layer unit uses 6. The
+There are also 64 UltraRAM blocks (288 Kb each), of which the model uses 6. The
 blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). LUTs are the tightest resource: the published
 design uses 78,000 of them (67%). If LUTs run short, the engine's multipliers can move to DSPs, two per slice.
 
 ## 10. Test configuration
 
-`model-qwen3-nano` uses the same formats with small dimensions, for exact comparison with the Python model.
+The tests run the same hardware with smaller dimensions, set by `Shape` in
+[`Layout.hs`](../haskell/project/openllm/OpenLLM/Transformer/Layout.hs). Only the number of KV heads and the vocabulary
+are free. The head dimension stays 128, because the blocks are built for it.
 
-| Parameter | Value | Parameter | Value |
-| --------- | ----- | --------- | ----- |
-| Layers | 2 | Head dimension | 32 |
-| Model dimension | 128 | Vocabulary | 512 |
-| FFN hidden dimension | 384 | Context length | 64 |
-| Query heads | 4 | KV heads | 2 |
+| Parameter | Small | Medium | Qwen3-1.7B |
+| --------- | ----- | ------ | ---------- |
+| KV heads | 1 | 2 | 8 |
+| Query heads | 2 | 4 | 16 |
+| Model dimension | 256 | 512 | 2,048 |
+| FFN hidden dimension | 768 | 1,536 | 6,144 |
+| Vocabulary | 300 | 100 | 151,936 |
+| Layers | 3 | 1 | 28 |
 
-Its rows take 2 beats (128 columns) or 4 beats (384 columns), with the scale beat partly filled. Its
-32-byte K and V vectors are padded to one beat.
+Group scales that do not fill a beat are padded, so each row still starts on a new beat.

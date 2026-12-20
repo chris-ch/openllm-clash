@@ -7,8 +7,9 @@ Open large language models on an FPGA, written in Haskell and compiled to Verilo
 INT8 activations and KV cache, and an 8K context. See the [implementation plan](doc/qwen3-plan.md),
 [size specification](doc/qwen3-sizes.md) and [results so far](doc/qwen3-results.md).
 
-> **Status:** the hardware description still implements **Llama 2**, which is the starting point for
-> the Qwen3 design. Everything below describes that working Llama 2 version.
+> **Status:** the complete Qwen3-1.7B runs in simulated hardware and generates the same text as our
+> quantised model in Python (`make check-model`). It is not connected to a board yet. Its code is in
+> [`OpenLLM`](haskell/project/openllm/OpenLLM). Everything below describes the older **Llama 2** version.
 
 <p align="center">
   <a href="https://github.com/QwenLM/Qwen3"><img src="assets/logo_qwen3.png" width="400" alt="Qwen3 logo"></a>

@@ -8,7 +8,7 @@ module OpenLLM.Quantise
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (after, divider, roundShift)
+import OpenLLM.Arithmetic (after, divider, leadingZeros, roundShift)
 
 -- | Elements stand for q * mantissa / 2^power.
 data Scale = Scale
@@ -82,7 +82,7 @@ quantiser short input = (ready, output, finished)
   peak = hold 4 ((\new b old -> max b (if new then 4 else old)) <$> fresh <*> best <*> peak)
 
   zeros :: Signal dom (Unsigned 5)
-  zeros = hold 0 (fromIntegral . countLeadingZeros <$> peak)
+  zeros = hold 0 (leadingZeros <$> peak)
 
   normal :: Signal dom (Unsigned 32)
   normal = hold 0 (shiftL <$> peak <*> (fromIntegral <$> zeros))

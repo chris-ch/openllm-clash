@@ -18,8 +18,8 @@ import Clash.Prelude
 import OpenLLM.Arithmetic (after, later, roundShift, saturate)
 import qualified Prelude as P
 
--- | Number of elements of a normalised vector. 512 is for small test models.
-data Size = Elements128 | Elements512 | Elements2048
+-- | Number of elements of a normalised vector. 256 and 512 are for small test models.
+data Size = Elements128 | Elements256 | Elements512 | Elements2048
   deriving (Generic, NFDataX, Show, Eq)
 
 data Operation
@@ -147,6 +147,7 @@ vectorUnit input = (ready, output)
   sum20 = hold 0 ((\go new size x old -> if not go then old else x + (if new then epsilon size else old))
                   <$> measuring19 <*> first19 <*> size19 <*> four19 <*> sum20)
   epsilon Elements128 = 537
+  epsilon Elements256 = 1074
   epsilon Elements512 = 2147
   epsilon Elements2048 = 8590
 
@@ -160,7 +161,7 @@ vectorUnit input = (ready, output)
   coarse23 = hold 0 ((\s z -> s `shiftL` fromIntegral (z .&. 56)) <$> later d2 0 sum20 <*> zeros22)
   leading24 = hold 0 ((\s z -> truncateB ((s `shiftL` fromIntegral (z .&. 7)) `shiftR` 45)) <$> coarse23 <*> hold 0 zeros22) :: Signal dom (Unsigned 18)
   power23 = hold 0 ((\z size -> 42 - bitCoerce (0 :: Bit, z) - logarithm size) <$> zeros22 <*> later d3 Elements128 size19) :: Signal dom (Signed 7)
-  logarithm = \case { Elements128 -> 7; Elements512 -> 9; Elements2048 -> 11 }
+  logarithm = \case { Elements128 -> 7; Elements256 -> 8; Elements512 -> 9; Elements2048 -> 11 }
   power24 = hold 0 power23
   entry26 = hold (0, 0) (rom rootTable ((\p l -> bitCoerce (not (testBit p 0), truncateB (l `shiftR` 10) :: Unsigned 8) :: Unsigned 9) <$> power24 <*> leading24))
   rest26 = later d2 0 ((\l -> truncateB l :: Unsigned 10) <$> leading24)

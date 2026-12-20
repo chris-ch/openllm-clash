@@ -406,7 +406,7 @@ product, the rotary encoding and the residual addition. Placed and routed alone 
 
 2026-12-20, phase 2. All blocks connected, with a controller that runs a program of about 30 steps on one engine, one
 attention unit, one vector unit and one INT8 converter. Code in
-[`haskell/project/openllm/OpenLLM/Layer`](../haskell/project/openllm/OpenLLM/Layer).
+[`haskell/project/openllm/OpenLLM/Transformer`](../haskell/project/openllm/OpenLLM/Transformer).
 
 | | Complete layer unit | Share of the KV260 |
 | - | ------------------ | ------------------ |
@@ -417,7 +417,7 @@ attention unit, one vector unit and one INT8 converter. Code in
 | Memory | 17 block RAMs, 6 UltraRAMs | 12%, 9% |
 
 - **Real weights, full size:** layer 2 of the quantised model, on the last of 48 tokens of a real text, simulated from
-  the generated Verilog (`make check-layer`). All 2,048 values of the hidden state, the new K and V vectors and their
+  the generated Verilog. All 2,048 values of the hidden state, the new K and V vectors and their
   scales match the Python model.
 - **Small random layers** (512 elements, 4 query heads) run in `make test` against the plain-integer reference: from an
   empty cache, and across a block of 32 positions with a memory that stalls and delays writes.
@@ -428,8 +428,34 @@ attention unit, one vector unit and one INT8 converter. Code in
   estimated. With the output projection that gives about 16 tokens/s at this position.
 - **Margin:** 0.02 ns at 300 MHz is nothing, but at the 240 MHz we need there is 0.8 ns.
 
-Still missing around the layer: embedding, final norm, output projection, sampling, the loop over the layers, and the
-connection to the KV260's memory ports.
+### Complete model
+
+2026-12-20, phase 2 and 4b. The same unit now also does the embedding, the loop over the layers, the final norm and the
+output projection, and keeps the 20 best candidates for the next token.
+
+| | Complete model | Share of the KV260 |
+| - | ------------- | ------------------ |
+| Clock | 300 MHz met, 0.005 ns to spare; 240 MHz needed | |
+| LUTs | 29,125 | 25% |
+| Registers | 30,385 | 13% |
+| DSPs | 190 | 15% |
+| Memory | 17 block RAMs, 6 UltraRAMs | 12%, 9% |
+
+- **It generates text.** The generated Verilog, simulated with Verilator on the complete 917 MB model image, continues
+  "The capital of France is" with " Paris. The population of Paris is ". For each of the 8 new tokens, all 20
+  candidates and their logits match the Python model (`make check-model`).
+- **Thinking mode:** a chat question of 36 tokens, then 10 new ones: "<think> Okay, let's see. There's". All 200
+  candidates match. This run used the Verilog from before a change that only made the INT8 converter faster.
+  A short run (40 candidates) and all tests were repeated after it.
+- **Time per token:** 14.85 million cycles with an almost empty context, so 62 ms or 16 tokens/s at 240 MHz. For a prompt
+  token without output projection it is 12.26 million cycles, 51 ms. The simulated memory delivers one beat per
+  cycle, which at 240 MHz is 80% of the KV260's peak. The real memory is not measured yet.
+- **Not covered at full size:** contexts beyond 48 positions. Small tests cover the attention unit up to 8,192 positions.
+- **Random choice on the ARM processor:** the hardware delivers the 20 best candidates, and software applies temperature
+  and top-p. That is little work once per token, and saves an estimated 5,000 LUTs.
+- **Leading zeros again:** a 32-bit count in the INT8 converter held the first version at 292 MHz.
+
+Still missing: the connection to the KV260's memory ports and ARM processor, and the host software.
 
 ## Device choice and use of block RAM
 

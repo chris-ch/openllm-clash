@@ -243,7 +243,7 @@ class Integer:
 
     @torch.inference_mode()
     def logits(self, hidden):
-        """S8.8, for every row of the vocabulary."""
+        """S16.8, for every row of the vocabulary."""
         rows = len(self.matrices["model.embed_tokens.weight"][0])
         return torch.cat([self.multiply("model.embed_tokens.weight", hidden, 8, slice(r, r + 16384))
                           .to(torch.int32) for r in range(0, rows, 16384)], -1)

@@ -151,16 +151,17 @@ library
       LLaMa2.Types.ModelConfig
       OpenLLM.Arithmetic
       OpenLLM.AttentionHead
+      OpenLLM.Candidates
       OpenLLM.Engine.Engine
       OpenLLM.Engine.Lane
       OpenLLM.Engine.Rescale
       OpenLLM.Exponential
-      OpenLLM.Layer.Layer
-      OpenLLM.Layer.Layout
-      OpenLLM.Layer.Program
-      OpenLLM.Layer.Reader
       OpenLLM.Quantise
       OpenLLM.Scores
+      OpenLLM.Transformer.Layout
+      OpenLLM.Transformer.Program
+      OpenLLM.Transformer.Reader
+      OpenLLM.Transformer.Transformer
       OpenLLM.ValueSum
       OpenLLM.VectorUnit
       Parser
@@ -215,12 +216,13 @@ test-suite openllm-test
       LLaMa2.Numeric.OperationsSpec
       LLaMa2.Numeric.RmsNormSeqSpec
       OpenLLM.AttentionHeadSpec
+      OpenLLM.CandidatesSpec
       OpenLLM.EngineSpec
       OpenLLM.ExponentialSpec
-      OpenLLM.LayerSpec
       OpenLLM.QuantiseSpec
       OpenLLM.Reference
-      OpenLLM.ReferenceLayer
+      OpenLLM.ReferenceModel
+      OpenLLM.TransformerSpec
       OpenLLM.ValueSumSpec
       OpenLLM.VectorUnitSpec
       OpenLLM.Vectors
