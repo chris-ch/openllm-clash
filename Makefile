@@ -72,7 +72,7 @@ overnight: ## 100 more GSM8K problems on all three models, 3 to 4 hours, resumab
 compare: ## Compare the thinking scores of the three models so far
 	@$(PYTHON) python/compare.py qwen3-1.7b gptq-32 w4a8
 
-lookup: ## Tokens per pass if repeated text is guessed, from saved answers
+lookup: ## Speed of writing with guessed tokens, from saved answers, half a minute
 	$(PYTHON) python/lookup.py $(ARGS)
 
 ranges: ## Largest values at every step over full contexts, about a minute and a half (LLM=)
@@ -146,7 +146,7 @@ shell: ## Open a shell in the container
 
 ##@ The complete model on simulated hardware
 
-simulate: $(SIMULATOR) $(IMAGE_FILE) ## Let the simulated chip write text, about 30 seconds per token (PROMPT=, NEW=, ARGS=)
+simulate: $(SIMULATOR) $(IMAGE_FILE) ## Let the simulated chip write text, about 30 seconds per pass (PROMPT=, NEW=, ARGS=)
 	$(HOST) host/generate.py "$(PROMPT)" --new $(NEW) $(ARGS)
 
 simulate-chat: $(SIMULATOR) $(IMAGE_FILE) ## Chat with the simulated chip, very slow (ARGS=--no-think)

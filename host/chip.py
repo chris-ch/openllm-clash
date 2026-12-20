@@ -61,6 +61,7 @@ class Chip:
     def __init__(self, registers, layers=INTERFACE["layers"]):
         self.registers, self.layers = registers, layers
         self.cycles = 0  # of the last pass
+        self.total_cycles = 0
         found = self.get("identification"), self.get("version")
         if found != (INTERFACE["identification"], INTERFACE["version"]):
             raise ChipError(f"not the expected hardware: identification {found[0]:#x}, version {found[1]}")
@@ -90,6 +91,7 @@ class Chip:
             errors = [name for name in ("read_error", "write_error", "busy") if status >> BITS[name] & 1]
             raise ChipError(f"status {status:#x}: {', '.join(errors) or 'not finished'}")
         self.cycles = self.get("cycles")
+        self.total_cycles += self.cycles
         return [self.best(i) if wanted else [] for i in range(len(tokens))]
 
     def best(self, place):

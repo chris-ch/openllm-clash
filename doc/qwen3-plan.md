@@ -46,10 +46,9 @@ Input and output embeddings are shared. There are no bias terms.
 | Wait after a 1,000-token prompt | 52 s |
 | Wait after a 4,000-token prompt | 3.8 min |
 
-Weights read once can serve several tokens if their vectors are kept on chip. Four positions per pass would
-cut the two prompt waits to about 14 s and 60 s, and raise generation to about 25 tokens/s by guessing
-repeated text ([measurements](qwen3-results.md#guessing-by-lookup)). The first version handles one position, but
-the engine takes the number as a parameter from the start.
+Those are the estimates for one position per pass. Weights read once can serve several tokens if their vectors are kept on
+chip. Since 2026-12-20 the chip handles four: the two prompt waits become about 15 s and 70 s, and guessing repeated text
+raises generation to about 24 tokens/s on average ([results](qwen3-results.md#four-positions-per-pass)).
 
 ## What must change
 
@@ -268,16 +267,16 @@ Agreed on 2026-12-20, in this order:
      the random choice among the 20 candidates
    - [x] The same program drives the simulated hardware (`make simulate`, `make simulate-chat`)
    - [ ] Access to the real registers and memory on the board, and loading the model from the SD card
-2. [ ] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
-   then takes about 15 s instead of about 50 s, and [guessing by lookup](qwen3-results.md#guessing-by-lookup) can raise
-   generation to about 24 tokens/s ([results](qwen3-results.md#four-positions-per-pass)).
+2. [x] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
+   then takes about 15 s instead of about 50 s, and [guessing](qwen3-results.md#guessing-in-the-software) raises
+   generation from about 15 to 24 tokens/s on saved answers ([results](qwen3-results.md#four-positions-per-pass)).
    - [x] Engine for four positions
    - [x] Memories, vector unit and INT8 converter for four positions in turn
    - [x] Two attention units, in two rounds for positions 3 and 4
    - [x] Candidates for each position; registers for up to four tokens
    - [x] The complete chip meets 250 MHz, with 33% of the LUTs and 48% of the DSPs
    - [x] Software: prompts in groups of four
-   - [ ] Software: guessing by lookup
+   - [x] Software: guessing repeated text
 3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
    This adds independence, not speed.
 

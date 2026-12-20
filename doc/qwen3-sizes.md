@@ -312,8 +312,8 @@ without an operating system.
 | 4,096 | 76 ms | 13.2 |
 | 8,192 | 91 ms | 10.9 |
 
-With four positions per pass, and later tokens guessed by [lookup](qwen3-results.md#guessing-by-lookup) (1.59
-tokens per pass), this becomes about 24 tokens/s with an empty context and 13 with a full one, at 250 MHz.
+With four positions per pass and [guessing](qwen3-results.md#guessing-in-the-software), this becomes about 28 tokens/s with
+an empty context and 16 with a full one, at 250 MHz, for answers to maths problems.
 
 ### Prompt processing
 

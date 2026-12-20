@@ -1,10 +1,12 @@
 """Generates tokens with the chip and remembers what its K and V cache contains."""
 from chip import INTERFACE, PASS
+from guesser import Guesser
 
 
 class Conversation:
-    def __init__(self, chip, sampler, stop_tokens, context=INTERFACE["context"]):
+    def __init__(self, chip, sampler, stop_tokens, context=INTERFACE["context"], guessing=True):
         self.chip, self.sampler, self.stop_tokens, self.context = chip, sampler, stop_tokens, context
+        self.guessing = guessing
         self.cached = []  # the token at each position of the cache
 
     def answer(self, prompt, limit=None, progress=lambda done, total: None):
@@ -20,21 +22,31 @@ class Conversation:
         del self.cached[same:]
         for position in range(same, len(prompt), PASS):
             progress(position - same, len(prompt) - same)
-            candidates = self.step(prompt[position:position + PASS], wanted=position + PASS >= len(prompt))
+            tokens = prompt[position:position + PASS]
+            candidates = self.chip.candidates(tokens, position, wanted=position + PASS >= len(prompt))[-1:]
+            self.cached += tokens
         progress(len(prompt) - same, len(prompt) - same)
-        count = 0
-        while limit is None or count < limit:
-            token = self.sampler.choice(candidates)
-            if token in self.stop_tokens:
-                return
-            yield token
-            count += 1
+
+        guesser, guesses, count = Guesser(prompt), [], 0
+        while True:
+            # Every choice is made from the candidates after the tokens really chosen so far. The candidates after a guess
+            # count only if the guess was chosen too, so guessing never changes the text.
+            for best, guess in zip(candidates, guesses + [None]):
+                if count == limit:
+                    return
+                token = self.sampler.choice(best)
+                if token in self.stop_tokens:
+                    return
+                guesser.add(token)
+                if token == guess:
+                    self.cached.append(token)
+                yield token
+                count += 1
+                if token != guess:
+                    break
             if count == limit or len(self.cached) == self.context:
                 return
-            candidates = self.step([token])
-
-    def step(self, tokens, wanted=True):
-        """Candidates after the last one of up to four tokens."""
-        candidates = self.chip.candidates(tokens, len(self.cached), wanted)
-        self.cached += tokens
-        return candidates[-1]
+            room = self.context - len(self.cached) - 1
+            guesses = guesser.guesses(min(room, limit - count - 1) if limit else room) if self.guessing else []
+            candidates = self.chip.candidates([token] + guesses, len(self.cached))
+            self.cached.append(token)

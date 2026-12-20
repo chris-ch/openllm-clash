@@ -514,7 +514,7 @@ anything on a real board. Access to the real registers and memory is still missi
 ### Four positions per pass
 
 2026-12-20, step 2 of the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip). One pass over the weights now
-serves up to four tokens. The hardware is complete; guessing tokens in software is still missing.
+serves up to four tokens: of a prompt, or while writing a chosen token and up to three [guesses](#guessing-in-the-software).
 
 | Complete chip | One position | Four positions | Share of the KR260 |
 | - | ---------- | -------------- | ----- |
@@ -531,17 +531,17 @@ serves up to four tokens. The hardware is complete; guessing tokens in software 
   memory that stalls. All 38 tests pass.
 - **Clock of the model alone:** 284 MHz. The longest path goes from the vector memories into the multipliers.
 
-Speed at 250 MHz, calculated from these cycles. "With guessing" means passes of 4 positions that yield 1.59 tokens each on
-average, from the [replay of thinking answers](#guessing-by-lookup).
+Speed at 250 MHz, calculated from these cycles. "With guessing" is the average over saved answers
+to maths problems, see [below](#guessing-in-the-software).
 
 | | One position per pass | Four positions per pass |
 | - | --------------------- | ----------------------- |
 | Prompt of 1,000 tokens | 51 s | 15 s |
 | Prompt of 4,000 tokens | 3.8 min | 1.2 min |
 | Prompt of 8,000 tokens | 8.5 min | 2.8 min |
-| Writing, empty context | 16.8 tokens/s | 24 tokens/s, with guessing |
-| Writing, 2,048 tokens in context | 14.9 tokens/s | 20 tokens/s, with guessing |
-| Writing, 8,192 tokens in context | 11.1 tokens/s | 13 tokens/s, with guessing |
+| Writing, empty context | 16.8 tokens/s | 28 tokens/s, with guessing |
+| Writing, 2,048 tokens in context | 14.9 tokens/s | 23 tokens/s, with guessing |
+| Writing, 8,192 tokens in context | 11.1 tokens/s | 16 tokens/s, with guessing |
 
 The long contexts are slower than first estimated (2.2 minutes for 8,000 tokens), because K and V are read twice.
 
@@ -576,6 +576,33 @@ Each block placed and routed alone for the KR260, at 300 MHz:
   That costs about 0.2 ms per position.
 - **A list of 20 candidates for each position,** because checking guessed tokens needs all of them.
 
+### Guessing in the software
+
+2026-12-20. [`host/guesser.py`](../host/guesser.py) looks for the last place where the latest tokens appeared before, in the
+question or the answer, and guesses that the same tokens follow again. The longest match counts, up to 3 tokens. After a
+match of 2 or 3 tokens it guesses 3, after a single one only 1. The chip checks the guesses in the same pass.
+
+Replay of the 131 finished `w4a8` thinking answers, 317,454 tokens, with the same program code and the measured cycles at
+250 MHz (`make lookup`):
+
+| Most guesses | Tokens per pass | Positions per pass | Tokens/s | Slowest and fastest answer |
+| ------------ | --------------- | ------------------ | -------- | -------------------------- |
+| 0 | 1.00 | 1.00 | 15.1 | 13.4 to 16.5 |
+| 1 | 1.45 | 1.87 | 21.3 | 19.6 to 23.5 |
+| 2 | 1.65 | 2.45 | 22.5 | 19.8 to 26.1 |
+| **3** | **1.76** | **2.97** | **23.8** | **20.6 to 28.2** |
+
+- **The text never changes.** Every token is chosen from the candidates after the tokens really chosen before it, with the
+  same random numbers. A test compares 900 random answers with and without guessing, including limits, stop tokens, the end
+  of the context and the cache afterwards.
+- **In simulated hardware** the complete model continues "Rome is the capital of Italy. Paris is the capital of France.
+  Berlin is" with " the capital of Germany. What is the capital of England?" both with and without guessing, with the same
+  random seed. The 12 tokens come at 25.5 instead of 16.7 tokens/s, calculated from the cycles at 250 MHz.
+- **Why fewer guesses after a short match:** they are rarely right, and with a long context a third position costs a second
+  reading of K and V. Always guessing 3 gives 18.0 tokens/s instead of 18.7 at 4,000 additional tokens of context.
+- **Only maths so far.** Text that repeats itself less, such as a story, will gain less; code probably gains more. A wrong
+  guess costs up to 10% of a pass with a short context, and up to 40% with a full one.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [Kria board decision](#board-choice), but the findings on block RAM and lookup still
@@ -600,7 +627,8 @@ hold. Device figures are from AMD's DS180 v2.6.1.
 ### Guessing by lookup
 
 Guess the next tokens by copying what followed the last occurrence of the latest tokens, then check them all
-in one pass. Output quality is unchanged. Replay of the 34 finished `w4a8` thinking answers (`make lookup`):
+in one pass. Output quality is unchanged. This first replay led to the decision for four positions; the program that was
+built and its speed are [above](#guessing-in-the-software). Replay of the 34 finished `w4a8` thinking answers at that time:
 
 | Match | Guess up to | Tokens per pass | Positions per pass |
 | ----- | ----------- | --------------- | ------------------ |

@@ -32,7 +32,7 @@ the 20 best candidates after each token.
 | LUTs | 38,777 | 33% |
 | DSPs | 601 | 48% |
 | Block RAM, UltraRAM | 68.5, 12 | 48%, 19% |
-| Estimated speed, writing | 16.8 tokens/s with a short context | |
+| Estimated speed, writing | 24 tokens/s on average for maths answers, by guessing repeated text | |
 | Estimated speed, reading a prompt | 1,000 tokens in 15 s | |
 
 | Document | Contents |

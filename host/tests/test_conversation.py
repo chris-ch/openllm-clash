@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from chip import Candidate
@@ -68,3 +70,44 @@ def test_impossible_prompts_are_refused():
     for prompt in ([], [1] * 101):
         with pytest.raises(ValueError):
             list(conversation(CountingChip()).answer(prompt))
+
+
+class BabblingChip:
+    """Few different tokens, so that guesses are often right and often wrong. The candidates depend on everything in the
+    cache up to their position, so any wrong cache content shows."""
+
+    def __init__(self):
+        self.cache, self.passes, self.sizes = {}, 0, set()
+
+    def candidates(self, tokens, position, wanted=True):
+        self.cache.update(enumerate(tokens, position))
+        self.passes += 1
+        self.sizes.add(len(tokens))
+        return [self.best(position + i) if wanted else [] for i in range(len(tokens))]
+
+    def best(self, position):
+        state = hash(tuple(self.cache[i] for i in range(position + 1)))
+        usual = (self.cache[position] + 1) % 6
+        return [Candidate(usual, 600), Candidate((usual + state) % 6, 300), Candidate(STOP, -500)]
+
+
+def test_guessing_never_changes_the_text():
+    accepted, sizes = 0, set()
+    for seed in range(300):
+        source, results = random.Random(seed), []
+        turns = [([source.randrange(6) for _ in range(source.randint(1, 9))], source.choice([None, 1, 2, 5, 30])) for _ in range(3)]
+        context = source.randint(40, 150)
+        for guessing in (False, True):
+            chip = BabblingChip()
+            talk = Conversation(chip, Sampler(0.6, 0.999, seed), {STOP}, context, guessing)
+            history, answers = [], []
+            for question, limit in turns:
+                history = (history + question)[:context]
+                answers.append(list(talk.answer(history, limit)))
+                history += answers[-1]
+                assert talk.cached == [chip.cache[i] for i in range(len(talk.cached))] == history[:len(talk.cached)]
+            results.append((answers, chip.passes))
+            sizes |= chip.sizes if guessing else set()
+        assert results[0][0] == results[1][0]
+        accepted += results[0][1] - results[1][1]
+    assert accepted > 1000 and sizes == {1, 2, 3, 4}

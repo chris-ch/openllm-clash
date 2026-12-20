@@ -28,17 +28,21 @@ def progress(done, total):
 
 def written(conversation, text, prompt, limit, start=""):
     """Print the answer while it is generated, after the text it continues, and return it."""
-    began, stream, answer, cycles = time.monotonic(), text.stream(), "", []
+    chip, began, stream, answer, count = conversation.chip, time.monotonic(), text.stream(), "", 0
+    before = first = chip.total_cycles
     for token in conversation.answer(prompt, limit, progress):
-        cycles.append(conversation.chip.cycles)
+        if count == 0:
+            first = chip.total_cycles
+        count += 1
         piece = stream(token)
         answer += piece
         print(start + piece, end="", flush=True)
         start = ""
     print(start, flush=True)
-    if cycles:
-        note(f"[{len(cycles)} tokens in {time.monotonic() - began:.0f} s here; the chip itself at 250 MHz: "
-             f"{len(cycles) * CLOCK / sum(cycles):.1f} tokens/s]")
+    if count:
+        note(f"[{count} tokens in {time.monotonic() - began:.0f} s here; the chip itself at 250 MHz: first token after "
+             f"{(first - before) / CLOCK:.2f} s"
+             + (f", then {(count - 1) * CLOCK / (chip.total_cycles - first):.1f} tokens/s]" if count > 1 else "]"))
     return answer
 
 
@@ -51,6 +55,7 @@ def main():
     parser.add_argument("--temperature", type=float, help="0 always takes the best candidate (default: 0.6, or 0.7 without thinking)")
     parser.add_argument("--top-p", type=float, help="default: 0.95, or 0.8 without thinking")
     parser.add_argument("--seed", type=int, help="repeat the same random choices")
+    parser.add_argument("--no-guess", action="store_true", help="one token per pass; slower, but the same text")
     parser.add_argument("--layers", type=int, default=INTERFACE["layers"], help="fewer are faster, but the text is nonsense")
     args = parser.parse_args()
     if not (args.prompt or args.chat):
@@ -64,7 +69,8 @@ def main():
     registers = SimulatedRegisters()
     try:
         chip = Chip(registers, args.layers)
-        conversation = Conversation(chip, Sampler(args.temperature, args.top_p, args.seed), text.stop_tokens)
+        conversation = Conversation(chip, Sampler(args.temperature, args.top_p, args.seed), text.stop_tokens,
+                                    guessing=not args.no_guess)
         if not args.chat:
             written(conversation, text, text.tokens(args.prompt), args.new, start=args.prompt)
             return
