@@ -19,6 +19,7 @@ IMAGE     := openllm-haskell:local
 LLM      ?= w4a8
 GROUP    ?= 32
 PER_SET  ?= 20
+HOURS    ?= 9
 PROMPT   ?= The capital of France is
 NEW      ?= 4
 LAYERS   ?= 28
@@ -34,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory board-package board-copy shell \
-        setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
+        setup models chat perplexity thinking overnight thinking-integer thinking-integer-status check-thinking-integer compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -71,6 +72,18 @@ overnight: ## 100 more GSM8K problems on all three models, 3 to 4 hours, resumab
 			$(PYTHON) python/evaluate.py thinking --only gsm8k --per-set 120 --model $$model; \
 		done'
 	@$(MAKE) --no-print-directory compare
+
+thinking-integer: ## Thinking problems on the exact integer model, about 24 hours in all; stops after HOURS=9 and continues next time
+	systemd-inhibit --what=idle:sleep --who=openllm --why="thinking problems" \
+		$(PYTHON) python/integer_thinking.py --hours $(HOURS) $(ARGS)
+	@$(PYTHON) python/compare.py w4a8 integer
+
+thinking-integer-status: ## How far the integer model's thinking problems are, and the scores so far
+	@$(PYTHON) python/integer_thinking.py --status
+	@$(PYTHON) python/compare.py w4a8 integer
+
+check-thinking-integer: ## Check that the faster integer model gives the same numbers, bit for bit
+	$(PYTHON) python/integer_thinking.py --check
 
 compare: ## Compare the thinking scores of the three models so far
 	@$(PYTHON) python/compare.py qwen3-1.7b gptq-32 w4a8

@@ -313,6 +313,18 @@ No value saturated. Next-token probabilities on 2,048 tokens (half encyclopedia,
   logits, and a second implementation in plain Python integers, written from the document, reproduces all test vectors.
 - **Not tested:** the thinking problems with the integer model itself, which is too slow to generate long answers.
 
+### Thinking problems on the exact integer model
+
+2026-12-21, **prepared, not run yet**. The 118 of 140 were measured on `w4a8`, a close approximation of the chip's
+arithmetic. `make thinking-integer` runs the same 140 problems on the exact integer model, in sessions of 9 hours
+(`HOURS=`) that continue where the last one stopped.
+
+- **Time:** 0.20 s per token at the start of an answer, 0.24 s at 2,800 tokens and 0.33 s at 8,000. If the answers are as
+  long as those of `w4a8` (390,000 tokens), about 25 hours. The integer model as first written would take about 46.
+- **Same numbers:** the faster version gives logits identical to `integer.py`, up to position 8,192
+  (`make check-thinking-integer`).
+- **Stopping changes nothing:** an answer written in three sessions is the same as one written without a break.
+
 ## Shared engine
 
 2026-12-20, phase 2. Clash code in [`haskell/src/OpenLLM/Engine`](../haskell/src/OpenLLM/Engine).

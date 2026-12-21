@@ -199,6 +199,16 @@ class Integer:
             out.append(saturate(shift(shift(total, down) * reciprocal, 36 - f), 32))
         return torch.cat(out, 1).transpose(0, 1)
 
+    def attention(self, i, q, k, v, first, cache):
+        """All KV heads of layer i. Adds K and V to the cache. Returns positions, 16, 128 in S16.16."""
+        if cache is not None:
+            k, v = ([p[0].to(torch.int8), *p[1:]] for p in (k, v))
+            if i in cache:
+                k, v = ([torch.cat(p) for p in zip(old, new)] for old, new in zip(cache[i], (k, v)))
+            cache[i] = k, v
+        return torch.cat([self.attend([p[:, 2 * g:2 * g + 2] for p in q], [p[:, g] for p in k],
+                                       [p[:, g] for p in v], first) for g in range(KV_HEADS)], 1)
+
     # --- model -----------------------------------------------------------------------------------
 
     def embed(self, tokens):
@@ -217,14 +227,8 @@ class Integer:
         bits = 16 if "kvscale" in self.exact else KV_BITS
         k = self.quantise(self.rotate(self.rmsnorm(k, a + "k_norm.weight"), first), bits)
         v = self.quantise(v, bits)
-        if cache is not None:
-            k, v = ([p[0].to(torch.int8), *p[1:]] for p in (k, v))
-            if i in cache:
-                k, v = ([torch.cat(p) for p in zip(old, new)] for old, new in zip(cache[i], (k, v)))
-            cache[i] = k, v
-        out = [self.attend([p[:, 2 * g:2 * g + 2] for p in q], [p[:, g] for p in k],
-                           [p[:, g] for p in v], first) for g in range(KV_HEADS)]
-        out = self.multiply(a + "o_proj.weight", self.quantise(torch.cat(out, 1).flatten(1)))
+        out = self.attention(i, q, k, v, first, cache)
+        out = self.multiply(a + "o_proj.weight", self.quantise(out.flatten(1)))
         x = saturate(x + out, 32, self.saturated, "hidden")
         h = self.quantise(self.rmsnorm(x, name + "post_attention_layernorm.weight"))
         gate = self.silu(self.multiply(name + "mlp.gate_proj.weight", h))

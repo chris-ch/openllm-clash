@@ -16,6 +16,8 @@ make chat LLM=original         # talk to the original
 make perplexity                # under a minute
 make thinking                  # GSM8K and MATH-500 problems, about 45 minutes
 make overnight                 # 100 more GSM8K problems on all three models, 3 to 4 hours
+make thinking-integer          # the same 140 problems on the exact integer model, about 25 hours; 9 hours at a time
+make thinking-integer-status   # how far that is, and the scores so far
 make compare                   # scores of the three models side by side
 make models                    # what you can use as LLM=
 ```
