@@ -25,6 +25,9 @@ Haskell to Verilog.
 > **Status, December 2026:** the complete model runs in simulated hardware and gives the same results as our quantised
 > model in Python. The chip is built and meets its 250 MHz clock. **It has not run on a real board yet**, so all speeds
 > below are estimates. The board is expected in February 2027.
+>
+> **Do you have a KR260 or KV260?** You could be the first to run it: see the [tester's guide](doc/board-testers.md) and the
+> [ready-made package](https://github.com/chris-ch/openllm-clash/releases).
 
 ## Results
 
@@ -66,6 +69,7 @@ the activations, 128 weights per clock cycle. The ARM processor starts each pass
 | [Results](doc/qwen3-results.md) | Measurements, analysis and decisions |
 | [Sizes](doc/qwen3-sizes.md) | Memory layout, registers, and work per token |
 | [Board guide](doc/board-setup.md) | From the box to a chat on the KR260 |
+| [Tester's guide](doc/board-testers.md) | Try it on your own KR260 or KV260, without building anything |
 | [Number formats](doc/qwen3-numerics.md) | Exact integer arithmetic of every step |
 
 ## Getting started

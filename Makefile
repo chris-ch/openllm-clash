@@ -34,7 +34,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory board-package board-copy shell \
+.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory board-package board-download board-copy shell \
         setup models chat perplexity thinking overnight thinking-integer thinking-integer-status check-thinking-integer compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -188,6 +188,9 @@ image-model: ## Write the model as the hardware reads it, to data/image/model.bi
 
 board-package: $(IMAGE_FILE) ## Collect chips, software and model for the board in temp/kr260/openllm (needs both bitstreams)
 	tools/package-board.sh temp/kr260/openllm $(CHIP_MHZ)
+
+board-download: board-package ## The same as one file for testers, with licences and guide, in temp/download
+	tools/package-download.sh temp/kr260/openllm temp/download
 
 board-copy: ## Copy that folder to the board (BOARD=ubuntu@kria)
 	rsync -a --partial --info=progress2 temp/kr260/openllm $(BOARD):

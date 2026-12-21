@@ -796,9 +796,9 @@ simulation and synthesis.**
 | KV cache | 8-bit | 8-bit |
 | Context | Up to 1,024 tokens | 8,192 tokens |
 | Clock | 300 MHz | 250 MHz |
-| LUTs | 78,000 (67%) | 40,682 (35%) |
-| DSPs | 291 (24%) | 606 (49%) |
-| Block RAM / UltraRAM | 36.5 / 10 | 69.5 / 12 |
+| LUTs | 78,000 (67%) | 38,272 (33%) |
+| DSPs | 291 (24%) | 601 (48%) |
+| Block RAM / UltraRAM | 36.5 / 10 | 68 / 12 |
 | Power, Vivado estimate | 6.6 W | 4.3 W |
 | Operating system | None | Linux in the lower 2 GB |
 | Positions per pass | 1 | 4, with guessing in the software |
@@ -817,3 +817,19 @@ simulation and synthesis.**
   how its speed depends on context, and 1,024 tokens are too few for thinking answers.
 - **Source:** the paper's web page was cut off when read, so its comparison with other devices and its conclusions were
   read from a summary only.
+
+## Download for testers
+
+2026-12-21. Our board arrives in February 2027, so we ask people who already have a KR260 or KV260 to try the design.
+`make board-download` packs both chips, the software, the 4-bit model, the licences and the
+[tester's guide](board-testers.md) into one file of 828 MB. Testers need neither Vivado nor a GPU.
+
+- **Rebuilt from `main` first,** because `temp/board` still held the chip of the branch `chip-writing`. Packing that chip
+  with the software of `main` would have given a package that cannot work. Rebuild both chips after changing branches.
+- **Checked:** the new files are identical, bit for bit, to those built from `main` on 2026-12-20. Both chips meet 250 MHz
+  (slack 0.120 ns and 0.319 ns). In simulation, 280 candidates of the complete model were checked, 0 wrong, and the memory
+  test found 0 wrong beats. The unpacked model has the expected size and sum.
+- **New on the board:** `./openllm report` runs both tests and one question and writes `report.txt`; `./openllm undo`
+  takes the set-up back. Set-up and undo were tested on copies of the system files, `report` not yet.
+- **Not checked:** anything on a real board, and the KV260 in particular.
+- **Corrected:** the comparison with the published design showed the size of the `chip-writing` chip.

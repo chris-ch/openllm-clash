@@ -5,6 +5,8 @@
 #   ./openllm memory-test   check the memory and measure its speed, then load the model and check it
 #   ./openllm check         compare the chip with the Python model
 #   ./openllm chat          chat with the chip; --no-think answers without thinking
+#   ./openllm report        run both tests and one question, and write the results to report.txt
+#   ./openllm undo          give Linux all its memory back and remove the chips; then restart the board
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
@@ -21,6 +23,21 @@ load() {
   fi
 }
 
+# What to know about the board, without its name, address or serial number.
+about() {
+  echo "package: $(cat VERSION 2>/dev/null || echo unknown)"
+  echo "board: $(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown)"
+  echo "Linux: $(uname -r), $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release)"
+}
+# A later test makes no sense, and may freeze the board, if an earlier one fails.
+tests() {
+  about
+  echo "--- memory-test" && ./openllm memory-test &&
+  echo "--- check" && ./openllm check &&
+  echo "--- question" && run host/generate.py --board --chat --seed 1 --new 1000 "How many prime numbers are there between 10 and 30?" &&
+  echo "--- all done" || { echo "--- stopped: the last test failed"; return 1; }
+}
+
 command=${1:-}
 shift || true
 case $command in
@@ -32,5 +49,13 @@ case $command in
     ;;
   check) load openllm; run host/check.py --board ;;
   chat) load openllm; run host/generate.py --board --chat "$@" ;;
-  *) sed -n '2,7p' openllm; exit 2 ;;
+  report)
+    result=0
+    tests 2>&1 | tee report.txt || result=1
+    sed -i 's/.*\r//' report.txt  # only the last state of each progress line
+    echo "The results are in $PWD/report.txt"
+    exit $result
+    ;;
+  undo) sudo xmutil unloadapp >/dev/null || true; sudo ./setup.sh --undo ;;
+  *) sed -n '2,9p' openllm; exit 2 ;;
 esac

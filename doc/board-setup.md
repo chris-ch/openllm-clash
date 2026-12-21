@@ -2,6 +2,9 @@
 
 How to get from the box to a chat. **None of this has run on a real board yet**; expect small corrections.
 
+Testers with their own board do not have to build anything: see the [tester's guide](board-testers.md). The same package
+is made here with `make board-download`.
+
 ## What you need
 
 - The KR260 with its power supply (12 V, 3 A)
@@ -59,6 +62,8 @@ model.
 | `./openllm check` | Compares the chip with the Python model | 280 candidates checked, 0 wrong |
 | `./openllm chat` | Chat; `/new` starts again, Ctrl-D quits | About 17 tokens/s or more if the memory is as fast as hoped |
 
+`./openllm report` runs both tests and one question, and writes the results to `report.txt`.
+
 The model stays in memory until the board is switched off or restarted, so only the first start has to load it.
 
 ## If something goes wrong
@@ -71,8 +76,8 @@ The model stays in memory until the board is switched off or restarted, so only 
 | `not the expected hardware` | The wrong chip is loaded, or its clock does not run |
 | `the hardware does not finish` | The chip waits for something, probably for the memory |
 
-To give Linux all its memory back, remove `mem=2047M` from `/etc/default/flash-kernel`, then run `sudo flash-kernel` and
-restart. The original file is kept next to it as `flash-kernel.before-openllm`.
+To give Linux all its memory back and remove the two chips, run `./openllm undo` and restart. By hand: remove `mem=2047M`
+from `/etc/default/flash-kernel`, then run `sudo flash-kernel` and restart.
 
 ## How it works
 
