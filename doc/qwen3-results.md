@@ -37,6 +37,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 | 2026-12-21 | Keep the chip writing on its own on the branch `chip-writing`, out of `main` | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
+| 2026-12-21 | No guessing in hardware, ever | Guessing stays in the Python software, where the chip already gives it what it needs |
 
 ## Published 4-bit checkpoints
 
@@ -675,8 +676,9 @@ same tokens as the software for the same seed, and the full design still met 250
 about 1.7 times slower than the software choosing with guessing. The software already gets everything it needs from
 the chip to guess, so the only cost of the normal mode is the round trip to the ARM processor between passes.
 
-**On the board:** measure that round trip (total time minus chip time). Only if it is large is writing on its own, with
-guessing on the chip, worth taking up again from the branch.
+**On the board:** measure that round trip (total time minus chip time), to know what the normal mode costs.
+
+**Guessing stays in the software.** Guessing in hardware is ruled out for good (decision of 2026-12-21).
 
 ## Device choice and use of block RAM
 
