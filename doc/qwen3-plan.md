@@ -282,6 +282,8 @@ Agreed on 2026-12-20, in this order:
    - [x] Software: guessing repeated text
 3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
    This adds independence, not speed.
+   - Built and checked in simulation on the branch `chip-writing`, but not merged: without guessing it is about 1.7 times
+     slower than the software choosing with guessing ([results](qwen3-results.md#writing-on-its-own-kept-aside)).
 
 Text conversion, the chat format, model loading and networking stay on the ARM processor.
 

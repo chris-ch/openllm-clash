@@ -36,6 +36,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Two products per DSP slice in the engine | Four positions take fewer LUTs than one did before; see [four positions per pass](#four-positions-per-pass) |
 | 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
+| 2026-12-21 | Keep the chip writing on its own on the branch `chip-writing`, out of `main` | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
 
 ## Published 4-bit checkpoints
 
@@ -663,6 +664,19 @@ board needs. The steps are in the [board guide](board-setup.md). **Nothing has r
 
 **Only the board can show:** whether `board/openllm` as a whole, loading a chip, the access to it and the memory limit work
 together, the real clock, and the loading time. The memory test measures the clock, because every speed depends on it.
+
+### Writing on its own, kept aside
+
+2026-12-21. Step 3 of the plan is built on the branch `chip-writing`: the chip chooses the next token itself, stops at
+stop tokens or a limit, and writes the answer into a buffer that the software reads. On the simulated chip it gave the
+same tokens as the software for the same seed, and the full design still met 250 MHz with 2,410 more LUTs.
+
+**Not merged into `main`**, because nobody guesses in that mode: each pass gives one token instead of about 1.76, so it is
+about 1.7 times slower than the software choosing with guessing. The software already gets everything it needs from
+the chip to guess, so the only cost of the normal mode is the round trip to the ARM processor between passes.
+
+**On the board:** measure that round trip (total time minus chip time). Only if it is large is writing on its own, with
+guessing on the chip, worth taking up again from the branch.
 
 ## Device choice and use of block RAM
 
