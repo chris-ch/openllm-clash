@@ -791,11 +791,12 @@ simulation and synthesis.**
 | Operating system | None | Linux in the lower 2 GB |
 | Positions per pass | 1 | 4, with guessing in the software |
 | Speed | 4.9 tokens/s, measured | 17 tokens/s without guessing, about 24 with; estimated |
-| Memory bandwidth used | 84.5%, measured | 80% assumed in our estimates |
+| Memory bandwidth used | 84.5%, measured | 83% assumed in our estimates (16 of 19.2 GB/s at 250 MHz) |
 | Quality | Not reported | Measured on thinking problems against the original |
 
 - **Tokens per second cannot be compared directly**, because their model is 4 times larger. The fair comparison is the
-  share of the memory bandwidth used. Their measured 84.5% supports the 80% we assume, at least without an operating system.
+  share of the memory bandwidth used. Their measured 84.5% is only just above the 83% we assume, and they run without an
+  operating system. With Linux on the same memory ours may be lower; only the board can show it.
 - **We go past their limit.** Their best case is one token per read of all the weights. Checking four positions per pass
   with guessing gives us about 1.76 tokens per read.
 - **The same memory split.** They also keep the model in the upper 2 GB. Their 7B model leaves no room for Linux; ours does.

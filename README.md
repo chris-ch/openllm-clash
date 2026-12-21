@@ -1,14 +1,10 @@
 # OpenLLM Clash
 
-__WORK IN PROGRESS__
+**A language model that thinks before it answers, on a small FPGA board, with the hardware written in Haskell.**
 
-Open large language models on an FPGA, written in Haskell and compiled to Verilog with
-[Clash](https://clash-lang.org/). The first target is **Qwen3-1.7B**, with thinking mode, 4-bit weights,
-INT8 activations and KV cache, and an 8K context.
-
-> **Status:** the complete Qwen3-1.7B runs in simulated hardware and generates the same text as our
-> quantised model in Python. The complete chip for the AMD Kria KR260 is built, but has not run on a real
-> board yet.
+This project turns [Qwen3-1.7B](https://github.com/QwenLM/Qwen3), with thinking mode and an 8K context, into a chip design
+for the AMD Kria KR260, a board of about $350. The hardware is written in [Clash](https://clash-lang.org/), which compiles
+Haskell to Verilog.
 
 <p align="center">
   <a href="https://github.com/QwenLM/Qwen3"><img src="assets/logo_qwen3.png" width="400" alt="Qwen3 logo"></a>
@@ -19,21 +15,50 @@ INT8 activations and KV cache, and an 8K context.
   This project is not affiliated with or endorsed by the Qwen team.</sub>
 </p>
 
+- **Complete:** quantisation, hardware, simulation, bitstream and the software that chats with the chip are all here.
+- **Small:** the whole model runs on a third of the FPGA's logic and half of its multipliers, with integers only.
+- **More than one token per read of the weights:** the software guesses repeated text and the chip checks up to four
+  positions at once. That gives 1.76 tokens per pass on average, without changing the text.
+- **Checked against the original:** 118 of 140 maths problems solved with 4-bit weights and INT8 activations, against 120 for
+  the original 16-bit model. That is within the noise of the test.
+
+> **Status, December 2026:** the complete model runs in simulated hardware and gives the same results as our quantised
+> model in Python. The chip is built and meets its 250 MHz clock. **It has not run on a real board yet**, so all speeds
+> below are estimates. The board is expected in February 2027.
+
+## Results
+
+| | | |
+| --- | --- | --- |
+| Writing | **about 24 tokens/s** on average for maths answers | Estimate |
+| Reading a prompt | 1,000 tokens in 15 s | Estimate |
+| Power of the FPGA chip | 4.3 W | Vivado's estimate |
+| Clock | 250 MHz | Met after place and route |
+| LUTs | 38,272 (33%) | After place and route |
+| DSPs | 601 (48%) | After place and route |
+| Block RAM, UltraRAM | 68 (47%), 12 (19%) | After place and route |
+
+The speeds are calculated from the clock cycles of the simulated chip and assume that the board's memory reaches 83% of its
+peak. A [published design](doc/qwen3-results.md#comparison-with-a-published-design) with the same FPGA and memory measured
+84.5%, but without an operating system; ours shares the memory with Linux.
+
 ## How it works
 
-The model stays in the board's DRAM and is read once for up to four tokens at a time. One shared engine multiplies it
-by the activations, 128 weights per clock cycle. Around it are two attention units, a vector unit for RMSNorm, SiLU and
-the rotary encoding, and a converter to INT8. The ARM processor starts each pass through a few registers and reads back
-the 20 best candidates after each token.
+```text
+ ARM processor, Linux, Python                        FPGA, Haskell/Clash
++------------------------------+   tokens, guesses  +------------------------------------+
+| text to tokens and back      | -----------------> | shared engine: 4-bit weights       |
+| choice of the next token     |                    | two attention units                |
+| guesses of repeated text     | <----------------- | vector unit: norm, SiLU, rotary    |
++------------------------------+  20 best candidates| converter to INT8                  |
+                                                    +------------------------------------+
+                                                                      |
+                                                    DDR4 memory: weights and KV cache
+```
 
-| | Complete chip | Share of the KR260 |
-| --- | --- | --- |
-| Clock | 250 MHz | |
-| LUTs | 38,777 | 33% |
-| DSPs | 601 | 48% |
-| Block RAM, UltraRAM | 68.5, 12 | 48%, 19% |
-| Estimated speed, writing | 24 tokens/s on average for maths answers, by guessing repeated text | |
-| Estimated speed, reading a prompt | 1,000 tokens in 15 s | |
+The model stays in the board's memory and is read once for up to four tokens at a time. One shared engine multiplies it by
+the activations, 128 weights per clock cycle. The ARM processor starts each pass through a few registers and reads back the
+20 best candidates for each position.
 
 | Document | Contents |
 | --- | --- |
@@ -115,15 +140,15 @@ The target is the **AMD Kria KR260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,24
 4 GB of DDR4 and an ARM processor that runs Linux. Vivado 2025.2 supports this part without a licence, up to and
 including the bitstream. The KV260 carries the same K26 module, so the same results should apply to it.
 
-## Background
+## Author and partnerships
 
-This project continues [llama2.clash](https://github.com/chris-ch/llama2.clash), a Haskell/Clash implementation of the
-Llama 2 decoder inspired by Andrej Karpathy’s minimalist C reference [llama2.c](https://github.com/karpathy/llama2.c).
-That project started after I first ported `llama2.c` to plain Haskell in
-[llama2.hs](https://github.com/chris-ch/llama2.hs), which naturally led to the next question:
+Created by Christophe Alexandre ([chris-ch](https://github.com/chris-ch)).
 
-> *What would it look like to push the same architecture all the way into hardware description with Clash?*
+The design is meant to go further than one model on one board. Partners are welcome to take it there together: other
+models, other FPGAs, or a product that needs a language model running locally, without a cloud. To start a conversation,
+open an [issue](https://github.com/chris-ch/openllm-clash/issues).
 
-It showed that a transformer decoder can be expressed in idiomatic Haskell and still be synthesised to Verilog. The
-Qwen3 hardware is a new design. The last version with the Llama 2 decoder is kept under the tag
-[`llama2-final`](https://github.com/chris-ch/openllm-clash/tree/llama2-final).
+## Licence
+
+[MIT](LICENSE). The Qwen3 model has its own licence, from the Qwen team. Much of the code was written with Claude, an AI
+assistant by Anthropic.

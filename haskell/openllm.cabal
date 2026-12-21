@@ -8,7 +8,7 @@ bug-reports:    https://github.com/chris-ch/openllm-clash/issues
 author:         Christophe Alexandre
 maintainer:     christophe.alexandre@pm.me
 category:       LLM
-copyright:      2023 Christophe Alexandre
+copyright:      2025-2026 Christophe Alexandre
 license:        MIT
 license-file:   LICENSE
 build-type:     Simple

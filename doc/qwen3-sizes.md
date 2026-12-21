@@ -380,9 +380,9 @@ controller and the host processor are hard blocks outside the programmable logic
 | Block | LUTs | DSPs | BRAM36 | UltraRAM |
 | ----- | ---- | ---- | ------ | -------- |
 | Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers | 36,431 | 601 | 68 | 12 |
-| **Complete chip**, with memory ports and registers | **38,777** | **601** | **68.5** | **12** |
+| **Complete chip**, with memory ports and registers | **38,272** | **601** | **68** | **12** |
 | Available | 117,120 | 1,248 | 144 | 64 |
-| Share | 33% | 48% | 48% | 19% |
+| Share | 33% | 48% | 47% | 19% |
 
 The blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). For comparison: the published design
 uses 78,000 LUTs (67%).
