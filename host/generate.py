@@ -3,6 +3,7 @@
     uv run python generate.py "The capital of France is" --new 10     continue a text
     uv run python generate.py --chat "What is 2 + 2?"                 one question, with thinking
     uv run python generate.py --chat                                  a conversation; /new starts again, Ctrl-D quits
+    uv run python generate.py --chat --on-chip                        the chip chooses and writes on its own
 
 Without --board, the chip is simulated (tools/simulator.sh), at about 30 seconds per token.
 """
@@ -40,7 +41,10 @@ def written(conversation, text, prompt, limit, start=""):
         print(start + piece, end="", flush=True)
         start = ""
     print(start, flush=True)
-    if count:
+    if count and conversation.on_chip:
+        note(f"[{count} tokens in {time.monotonic() - began:.0f} s here; the chip itself at 250 MHz, with the end of the "
+             f"prompt: {(chip.total_cycles - before) / CLOCK:.2f} s]")
+    elif count:
         note(f"[{count} tokens in {time.monotonic() - began:.0f} s here; the chip itself at 250 MHz: first token after "
              f"{(first - before) / CLOCK:.2f} s"
              + (f", then {(count - 1) * CLOCK / (chip.total_cycles - first):.1f} tokens/s]" if count > 1 else "]"))
@@ -59,6 +63,7 @@ def main():
     parser.add_argument("--top-p", type=float, help="default: 0.95, or 0.8 without thinking")
     parser.add_argument("--seed", type=int, help="repeat the same random choices")
     parser.add_argument("--no-guess", action="store_true", help="one token per pass; slower, but the same text")
+    parser.add_argument("--on-chip", action="store_true", help="let the chip choose and write on its own; the same text as --no-guess")
     parser.add_argument("--layers", type=int, default=INTERFACE["layers"], help="fewer are faster, but the text is nonsense")
     args = parser.parse_args()
     if not (args.prompt or args.chat):
@@ -74,7 +79,7 @@ def main():
         registers = board_with_model(args.reload) if args.board else SimulatedRegisters()
         chip = Chip(registers, args.layers)
         conversation = Conversation(chip, Sampler(args.temperature, args.top_p, args.seed), text.stop_tokens,
-                                    guessing=not args.no_guess)
+                                    guessing=not args.no_guess, on_chip=args.on_chip)
         if not args.chat:
             written(conversation, text, text.tokens(args.prompt), args.new, start=args.prompt)
             return

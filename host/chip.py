@@ -94,6 +94,50 @@ class Chip:
         self.total_cycles += self.cycles
         return [self.best(i) if wanted else [] for i in range(len(tokens))]
 
+    def write(self, tokens, position, sampler, limit, stops):
+        """Put tokens at a position and the following ones, then let the chip choose and write the next tokens on its own,
+        with the settings and the random state of the sampler. Yields each token written, the last one being a stop token,
+        the token at the limit, or the token at the end of the context; that last one has not gone through the model."""
+        if not (1 <= len(tokens) <= PASS and 0 <= position <= INTERFACE["context"] - len(tokens)
+                and 0 <= limit <= INTERFACE["context"] and len(stops) <= INTERFACE["stops"]):
+            raise ValueError(f"tokens {tokens} at position {position}, limit {limit}, stops {stops}")
+        for i, token in enumerate(tokens):
+            self.put("tokens", token, 4 * i)
+        for i in range(INTERFACE["stops"]):
+            self.put("stops", 1 << BITS["valid"] | stops[i] if i < len(stops) else 0, 4 * i)
+        self.put("position", position)
+        self.put("limit", limit)
+        self.put("sampling", sampler.share << 16 | sampler.scale)
+        self.put("seed", sampler.state)
+        self.put("taken", 0)
+        self.put("options", 1 << BITS["writing"] | self.layers << BITS["layers"] | (len(tokens) - 1) << BITS["extra"])
+        self.put("control", 1 << BITS["start"])
+        taken, finished = 0, False
+        try:
+            while not finished:
+                self.registers.wait()
+                status = self.get("status")
+                self.put("status", 1 << BITS["news"])
+                finished = bool(status >> BITS["finished"] & 1)
+                written = self.get("written")
+                for n in range(taken, written):
+                    yield self.get("answer", 4 * (n % INTERFACE["answer"]))
+                taken = written
+                self.put("taken", taken)
+        finally:
+            if not finished:  # stopped early: let the chip end after its current pass
+                self.put("control", 1 << BITS["halt"])
+                while not self.get("status") >> BITS["finished"] & 1:
+                    self.registers.wait()
+                    self.put("status", 1 << BITS["news"])
+            self.put("status", 1 << BITS["finished"])
+            sampler.state = self.get("seed")
+            self.cycles = self.get("cycles")
+            self.total_cycles += self.cycles
+        errors = [name for name in ("read_error", "write_error") if status >> BITS[name] & 1]
+        if errors:
+            raise ChipError(f"status {status:#x}: {', '.join(errors)}")
+
     def best(self, place):
         first = place * INTERFACE["candidate_stride"]
         pairs = [(self.get("candidates", first + 8 * i), self.get("candidates", first + 8 * i + 4)) for i in range(INTERFACE["candidates"])]

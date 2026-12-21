@@ -1,6 +1,6 @@
 {
   "identification": 1330400333,
-  "version": 2,
+  "version": 3,
   "registers": {
     "identification": 0,
     "version": 4,
@@ -12,15 +12,25 @@
     "image": 28,
     "cycles": 32,
     "beats": 36,
-    "candidates": 256
+    "candidates": 256,
+    "limit": 40,
+    "sampling": 44,
+    "seed": 48,
+    "written": 52,
+    "taken": 56,
+    "stops": 80,
+    "answer": 2048
   },
   "bits": {
     "start": 0,
+    "halt": 1,
     "busy": 0,
     "finished": 1,
     "read_error": 2,
     "write_error": 3,
+    "news": 4,
     "wanted": 0,
+    "writing": 1,
     "layers": 8,
     "extra": 16,
     "valid": 31
@@ -28,6 +38,8 @@
   "positions": 4,
   "candidates": 20,
   "candidate_stride": 256,
+  "stops": 4,
+  "answer": 512,
   "layers": 28,
   "context": 8192,
   "vocabulary": 151936,

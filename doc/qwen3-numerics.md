@@ -91,6 +91,24 @@ The DRAM image reorders rows so that these pairs are adjacent, which does not ch
 7. `g = length(div) - 18`, `r = 2^35 / round(div, g)`, one division per head.
 8. Result: `round(round(total, g) × r, 19)`, S16.16.
 
+### Random choice of the next token
+
+When the chip writes on its own (`OpenLLM.Sampler`), and the same in the software (`host/sampler.py`), so that a seed
+gives the same text either way. The chip offers the 20 best candidates, best first, with logits in S16.8.
+
+1. The settings are `s`, 1 / temperature in U8.8, and `p`, top p in 65,535ths. If `s` or `p` is 0, or there is only one
+   candidate, take the best one.
+2. Weight of each candidate: `w = exponential(min(2^20 - 1, (best logit - logit) × s))`, steps 3 and 4 above, U1.17.
+   The best one weighs 2^17; a distance of 2^20 - 1 or more weighs 0.
+3. `total` = sum of the weights. Keep a candidate while the weights before it, times 65,535, are less than `p × total`.
+   `kept` = sum of the weights kept.
+4. Random numbers: xorshift32 (`x ^= x << 13; x ^= x >> 17; x ^= x << 5`), one step for every choice, also for the
+   best one. `r` = the upper 16 bits after the step.
+5. `target = (r × kept) >> 16`. Take the first candidate whose weight, added to those before it, is more than `target`.
+
+The software spreads its seed over all 32 bits before it gives it to the chip, because the first numbers after a small
+state are small. The chip takes about 80 cycles per choice, one weight at a time through one exponential unit.
+
 ## Divisions
 
 Three per use, none per element, so one slow sequential divider can serve them all: the scale `m` (by the constant

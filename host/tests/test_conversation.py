@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from chip import Candidate
+from chip import INTERFACE, Candidate
 from conversation import Conversation
 from sampler import Sampler
 
@@ -91,15 +91,27 @@ class BabblingChip:
         return [Candidate(usual, 600), Candidate((usual + state) % 6, 300), Candidate(STOP, -500)]
 
 
-def test_guessing_never_changes_the_text():
+    def write(self, tokens, position, sampler, limit, stops):
+        """As the chip writes on its own."""
+        best, following = self.candidates(tokens, position)[-1], position + len(tokens)
+        for count in range(1, limit + 1):
+            token = sampler.choice(best)
+            yield token
+            if token in stops or count == limit or following == INTERFACE["context"]:
+                return
+            best = self.candidates([token], following)[0]
+            following += 1
+
+
+def test_guessing_and_writing_on_the_chip_never_change_the_text():
     accepted, sizes = 0, set()
     for seed in range(300):
         source, results = random.Random(seed), []
         turns = [([source.randrange(6) for _ in range(source.randint(1, 9))], source.choice([None, 1, 2, 5, 30])) for _ in range(3)]
         context = source.randint(40, 150)
-        for guessing in (False, True):
+        for guessing, on_chip in ((False, False), (True, False), (False, True)):
             chip = BabblingChip()
-            talk = Conversation(chip, Sampler(0.6, 0.999, seed), {STOP}, context, guessing)
+            talk = Conversation(chip, Sampler(0.6, 0.999, seed), {STOP}, context, guessing, on_chip)
             history, answers = [], []
             for question, limit in turns:
                 history = (history + question)[:context]
@@ -108,6 +120,15 @@ def test_guessing_never_changes_the_text():
                 assert talk.cached == [chip.cache[i] for i in range(len(talk.cached))] == history[:len(talk.cached)]
             results.append((answers, chip.passes))
             sizes |= chip.sizes if guessing else set()
-        assert results[0][0] == results[1][0]
+        assert results[0][0] == results[1][0] == results[2][0]
         accepted += results[0][1] - results[1][1]
     assert accepted > 1000 and sizes == {1, 2, 3, 4}
+
+
+def test_writing_on_the_chip_can_stop_early():
+    chip = BabblingChip()
+    talk = Conversation(chip, Sampler(0.6, 0.999, 1), {STOP}, 100, on_chip=True)
+    answer = talk.answer([1, 2, 3, 4, 5])
+    first = [next(answer) for _ in range(3)]
+    answer.close()
+    assert talk.cached == [1, 2, 3, 4, 5] + first[:2] == [chip.cache[i] for i in range(7)]

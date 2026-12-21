@@ -81,6 +81,7 @@ library
       OpenLLM.Engine.Rescaler
       OpenLLM.Exponential
       OpenLLM.Quantiser
+      OpenLLM.Sampler
       OpenLLM.Scores
       OpenLLM.Transformer.Layout
       OpenLLM.Transformer.Program
@@ -121,6 +122,7 @@ test-suite openllm-test
       OpenLLM.EngineSpec
       OpenLLM.ExponentialSpec
       OpenLLM.QuantiserSpec
+      OpenLLM.SamplerSpec
       OpenLLM.Reference
       OpenLLM.ReferenceModel
       OpenLLM.TransformerSpec

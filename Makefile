@@ -33,7 +33,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory board-package board-copy shell \
+.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-writing check-memory test-host bitstream bitstream-memory board-package board-copy shell \
         setup models chat perplexity thinking overnight compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -161,6 +161,9 @@ simulate-chat: $(SIMULATOR) $(IMAGE_FILE) ## Chat with the simulated chip, very 
 check-model: $(SIMULATOR) $(IMAGE_FILE) ## Compare the simulated chip with the Python model, about 6 minutes (PROMPT=, NEW=, LAYERS=)
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers $(LAYERS)
 	$(HOST) host/check.py
+
+check-writing: $(SIMULATOR) $(IMAGE_FILE) ## Check that the simulated chip writes on its own as the software would, about 3 minutes
+	$(HOST) host/check_writing.py $(ARGS)
 
 check-memory: $(MEMORY_SIMULATOR) ## Run the memory test on simulated hardware, about a minute
 	$(HOST) host/memory_test.py

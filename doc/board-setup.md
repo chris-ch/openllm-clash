@@ -56,8 +56,8 @@ model.
 | Command | What it does | What to expect |
 | ------- | ------------ | -------------- |
 | `./openllm memory-test` | Checks 2 GB of memory, measures its speed, loads the model and checks it | 0 wrong beats; at most 16 GB/s; "the chip sees the complete model" |
-| `./openllm check` | Compares the chip with the Python model | 280 candidates checked, 0 wrong |
-| `./openllm chat` | Chat; `/new` starts again, Ctrl-D quits | About 17 tokens/s or more if the memory is as fast as hoped |
+| `./openllm check` | Compares the chip with the Python model, then the chip writing on its own with the software choosing | 280 candidates checked, 0 wrong; then "the same" and "as expected" |
+| `./openllm chat` | Chat; `/new` starts again, Ctrl-D quits; `--on-chip` lets the chip choose and write on its own, without guessing, so a little slower | About 17 tokens/s or more if the memory is as fast as hoped |
 
 The model stays in memory until the board is switched off or restarted, so only the first start has to load it.
 

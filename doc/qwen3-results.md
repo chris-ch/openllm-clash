@@ -664,6 +664,36 @@ board needs. The steps are in the [board guide](board-setup.md). **Nothing has r
 **Only the board can show:** whether `board/openllm` as a whole, loading a chip, the access to it and the memory limit work
 together, the real clock, and the loading time. The memory test measures the clock, because every speed depends on it.
 
+### Writing on its own
+
+2026-12-20. With a new option, the chip goes on after the last pass of the prompt on its own. It chooses the next token,
+puts it in an answer buffer, and runs the model on it, until a stop token, the limit, or the end of the context
+(`OpenLLM.Sampler`, and the loop in `OpenLLM.Board.Registers`). The software only reads the answer as it grows
+(`generate.py --on-chip`). There is no guessing in this mode, so on saved answers it is about 1.7 times slower than the
+software with guessing. That is why the software keeps choosing by default.
+
+| Decision | Reason |
+| -------- | ------ |
+| The software makes exactly the chip's choice ([numerics](qwen3-numerics.md#random-choice-of-the-next-token)), and its seed becomes the chip's random state | The same seed gives the same text, whoever chooses, so either can check the other |
+| One weight at a time, through one more exponential unit, about 80 cycles per token | Nothing compared with the 14 million cycles of a pass; 20 units in parallel would cost far more logic |
+| xorshift32 for the random numbers, one step per choice | 32 bits of state, a few gates. The software spreads its seed over all bits, because the first numbers after a small state such as 5 are small, and the first choice would always be the best candidate |
+| An answer buffer of 512 tokens, which the software reads in turn; the chip waits while it is full | One block RAM. An answer of thousands of tokens still fits, as long as the software keeps up |
+| The interrupt also rises for each new token, and the software can halt the writing | The text appears while it is written; a program that stops early leaves the chip ready |
+
+**Checks:**
+
+- Haskell: 300 random choices are the same as those of a plain reference written from the description, which also
+  follows the probabilities. A stand-in model shows the loop stopping at a stop token, at the limit, at the end of the
+  context and when halted. It also continues after a pass of three tokens and waits while the buffer is full. All 48
+  tests pass.
+- Software: in 300 random conversations, the text is the same with guessing, without it, and with the chip writing on its
+  own. The reading of the answer, also past 512 tokens, and the halt are tested too. All 56 tests pass.
+- `make check-writing`, the complete chip in Verilator with 2 layers: the chip's 12 tokens are the same as the software's
+  at temperature 1, and its 8 tokens at temperature 4, where the choices clearly vary. With a stop token from the
+  middle of the answer, the chip ends exactly before it. About 5 minutes.
+- Synthesis of the complete chip: 250 MHz, slack 0.103 ns. 40,682 LUTs (35%, +2,410), 50,882 registers, 606 DSPs (+5),
+  69.5 block RAM (+1.5), 12 URAM, 4.264 W. The worst path is still in the engine.
+
 ## Device choice and use of block RAM
 
 2026-12-19. Replaced by the [Kria board decision](#board-choice), but the findings on block RAM and lookup still

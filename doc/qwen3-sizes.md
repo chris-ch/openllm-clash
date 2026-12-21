@@ -205,19 +205,31 @@ The processor controls the accelerator through 32-bit registers at physical addr
 | Offset | Register | Content |
 | ------ | -------- | ------- |
 | `0x000` | Identification | `0x4F4C4C4D`, "OLLM" |
-| `0x004` | Version | 2 |
-| `0x008` | Control | Write 1 to start a pass; ignored while busy |
-| `0x00C` | Status | Bit 0 busy, 1 finished, 2 read error, 3 write error; write 2 to clear "finished" |
+| `0x004` | Version | 3 |
+| `0x008` | Control | Write 1 to start a pass, ignored while busy; write 2 to end the writing on its own after the current pass |
+| `0x00C` | Status | Bit 0 busy, 1 finished, 2 read error, 3 write error, 4 news (a token written on its own); write 2 to clear "finished", 16 to clear "news" |
 | `0x014` | Position | Of the first token, 0 to 8,191; the others follow |
-| `0x018` | Options | Bit 0: compute the candidates; bits 12 to 8: number of layers, 28; bits 17 to 16: number of tokens after the first one |
+| `0x018` | Options | Bit 0: compute the candidates; bit 1: then write on its own; bits 12 to 8: number of layers, 28; bits 17 to 16: number of tokens after the first one |
 | `0x01C` | Image | Physical address of the model image, divided by 4,096; change it only when not busy |
-| `0x020` | Cycles | Clock cycles of the last pass |
-| `0x024` | Beats | Beats of 64 bytes read for the last pass |
+| `0x020` | Cycles | Clock cycles of the last pass, or of all the writing on its own |
+| `0x024` | Beats | Beats of 64 bytes read for the last pass, or for all the writing on its own |
+| `0x028` | Limit | Most tokens to write on its own, 0 to 8,192 |
+| `0x02C` | Sampling | Bits 15 to 0: 1 / temperature in U8.8; bits 31 to 16: top p in 65,535ths; see "Random choice" in [numerics](qwen3-numerics.md#random-choice-of-the-next-token) |
+| `0x030` | Seed | State of the random numbers; writing 0 sets 1 |
+| `0x034` | Written | Tokens written on its own since the start |
+| `0x038` | Taken | Of those, how many the software has read; the chip waits while 512 are unread |
 | `0x040` + 4 *p* | Token *p* | 0 to 151,935; *p* from 0 to 3 |
+| `0x050` + 4 *i* | Stop token *i* | Bit 31 valid, bits 17 to 0 token; *i* from 0 to 3 |
 | `0x100` + 256 *p* + 8 *i* | Candidate *i* after token *p* | Bit 31 valid, bits 17 to 0 token; best first, *i* from 0 to 19 |
 | `0x104` + 256 *p* + 8 *i* | Its logit | Signed, 8 fraction bits |
+| `0x800` + 4 (*n* mod 512) | Answer | Token *n* written on its own, counted from 0 |
 
-The interrupt to the processor is the "finished" bit. Only a reset clears the error bits.
+The interrupt to the processor is the "finished" or the "news" bit. Only a reset clears the error bits.
+
+With bit 1 of Options, the chip goes on after the pass on its own, from the candidates after the last token of the
+pass: it chooses a token, puts it in the answer, and runs the model on it at the next position. It ends after a stop
+token, at the limit, at the end of the context, or when told to; the last token written has not gone through the model.
+"Busy" stays set until then.
 
 The registers are defined once, in `OpenLLM.Board.RegisterMap`. `make interface` exports them, together with the memory
 layout, to [`interface/interface.json`](../interface/interface.json), which the Python programs read. A test fails if that
@@ -380,9 +392,9 @@ controller and the host processor are hard blocks outside the programmable logic
 | Block | LUTs | DSPs | BRAM36 | UltraRAM |
 | ----- | ---- | ---- | ------ | -------- |
 | Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers | 36,431 | 601 | 68 | 12 |
-| **Complete chip**, with memory ports and registers | **38,777** | **601** | **68.5** | **12** |
+| **Complete chip**, with memory ports, registers and the writing on its own | **40,682** | **606** | **69.5** | **12** |
 | Available | 117,120 | 1,248 | 144 | 64 |
-| Share | 33% | 48% | 48% | 19% |
+| Share | 35% | 49% | 48% | 19% |
 
 The blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). For comparison: the published design
 uses 78,000 LUTs (67%).

@@ -24,14 +24,14 @@ INT8 activations and KV cache, and an 8K context.
 The model stays in the board's DRAM and is read once for up to four tokens at a time. One shared engine multiplies it
 by the activations, 128 weights per clock cycle. Around it are two attention units, a vector unit for RMSNorm, SiLU and
 the rotary encoding, and a converter to INT8. The ARM processor starts each pass through a few registers and reads back
-the 20 best candidates after each token.
+the 20 best candidates after each token, or lets the chip choose and write the whole answer on its own.
 
 | | Complete chip | Share of the KR260 |
 | --- | --- | --- |
 | Clock | 250 MHz | |
-| LUTs | 38,777 | 33% |
-| DSPs | 601 | 48% |
-| Block RAM, UltraRAM | 68.5, 12 | 48%, 19% |
+| LUTs | 40,682 | 35% |
+| DSPs | 606 | 49% |
+| Block RAM, UltraRAM | 69.5, 12 | 48%, 19% |
 | Estimated speed, writing | 24 tokens/s on average for maths answers, by guessing repeated text | |
 | Estimated speed, reading a prompt | 1,000 tokens in 15 s | |
 
@@ -62,6 +62,7 @@ make chat           # chat with the quantised model
 
 make simulate PROMPT='The capital of France is' NEW=10    # let the simulated chip write text, 30 s per token
 make check-model    # run the complete model in simulated hardware and compare it with Python
+make check-writing  # let the simulated chip write on its own, and compare with the software's choices
 make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
 make check-memory   # run the memory test on simulated hardware, about a minute

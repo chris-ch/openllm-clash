@@ -35,7 +35,7 @@ class BoardRegisters:
 
     def wait(self):
         end = time.monotonic() + PATIENCE
-        while not self.get(REGISTERS["status"]) >> BITS["finished"] & 1:
+        while not self.get(REGISTERS["status"]) & (1 << BITS["finished"] | 1 << BITS["news"]):
             if time.monotonic() > end:
                 raise ChipError("the hardware does not finish")
             time.sleep(0.0002)

@@ -2,8 +2,9 @@
 -- exports them, see "Interface". The meaning of each register is in doc/qwen3-sizes.md.
 module OpenLLM.Board.RegisterMap
   ( Register(..), wordAddress, byteAddress
-  , identification, version, startBit, busyBit, finishedBit, readErrorBit, writeErrorBit, wantedBit, layersBit, extraBit
-  , positionCount, candidateCount, candidateStride, validBit
+  , identification, version, startBit, haltBit, busyBit, finishedBit, readErrorBit, writeErrorBit, newsBit
+  , wantedBit, writingBit, layersBit, extraBit
+  , positionCount, candidateCount, candidateStride, validBit, stopCount, answerCount
   , TestRegister(..), Operation(..), testAddress, testIdentification, testVersion
   ) where
 
@@ -22,6 +23,13 @@ data Register
   | Cycles
   | Beats
   | Candidates  -- ^ the first of two registers for each candidate: its token, then its logit. Then the next position.
+  | Limit       -- ^ most tokens the chip writes on its own
+  | Sampling    -- ^ 1 / temperature in U8.8 in the lower half, top p in 65,535ths in the upper half
+  | Seed        -- ^ state of the random numbers; writing 0 sets it to 1
+  | Written     -- ^ tokens the chip has written on its own
+  | Taken       -- ^ of those, how many the software has read
+  | Stops       -- ^ the first of four tokens that end the writing, each with the valid bit
+  | Answer      -- ^ the first of 512 registers that hold the written tokens in turn: token n at Answer + n mod 512
   deriving (Show, Eq, Enum, Bounded)
 
 wordAddress :: Register -> WordAddress
@@ -37,6 +45,13 @@ wordAddress register' = case register' of
   Beats          -> 9
   Tokens         -> 16  -- a multiple of 4
   Candidates     -> 64  -- 64 for each position
+  Limit          -> 10
+  Sampling       -> 11
+  Seed           -> 12
+  Written        -> 13
+  Taken          -> 14
+  Stops          -> 20  -- a multiple of 4
+  Answer         -> 512
 
 byteAddress :: Register -> Int
 byteAddress = (4 *) . fromIntegral . wordAddress
@@ -47,17 +62,21 @@ identification = 0x4F4C4C4D
 
 -- | To be raised whenever existing software would no longer work.
 version :: BitVector 32
-version = 2
+version = 3
 
--- | Bits of 'Control', 'Status' and 'Options'. Writing a 1 to the finished bit clears it. The number of layers takes
--- 5 bits from its position on, and the number of tokens after the first one 2 bits.
-startBit, busyBit, finishedBit, readErrorBit, writeErrorBit, wantedBit, layersBit, extraBit :: Int
+-- | Bits of 'Control', 'Status' and 'Options'. Writing a 1 to the finished or the news bit clears it. The number of
+-- layers takes 5 bits from its position on, and the number of tokens after the first one 2 bits. With the writing bit,
+-- the chip goes on writing on its own after the pass; the halt bit ends that after the current pass.
+startBit, haltBit, busyBit, finishedBit, readErrorBit, writeErrorBit, newsBit, wantedBit, writingBit, layersBit, extraBit :: Int
 startBit      = 0
+haltBit       = 1
 busyBit       = 0
 finishedBit   = 1
 readErrorBit  = 2
 writeErrorBit = 3
+newsBit       = 4
 wantedBit     = 0
+writingBit    = 1
 layersBit     = 8
 extraBit      = 16
 
@@ -70,7 +89,12 @@ candidateCount, candidateStride :: Int
 candidateCount = 20
 candidateStride = 256
 
--- | Set in the token of a candidate if there is one.
+-- | Of 'Stops' and 'Answer'.
+stopCount, answerCount :: Int
+stopCount   = 4
+answerCount = 512
+
+-- | Set in the token of a candidate if there is one, and in a stop token.
 validBit :: Int
 validBit = 31
 

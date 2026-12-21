@@ -280,8 +280,11 @@ Agreed on 2026-12-20, in this order:
    - [x] The complete chip meets 250 MHz, with 33% of the LUTs and 48% of the DSPs
    - [x] Software: prompts in groups of four
    - [x] Software: guessing repeated text
-3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
-   This adds independence, not speed.
+3. [x] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.
+   This adds independence, not speed ([results](qwen3-results.md#writing-on-its-own)).
+   - [x] Random choice in hardware, the same as in the software, so that a seed gives the same text either way
+   - [x] Loop, stop tokens, limit, end of the context, and a buffer of 512 tokens for the software to read
+   - [x] Software: `--on-chip`; `make check-writing` compares with the software's choices
 
 Text conversion, the chat format, model loading and networking stay on the ARM processor.
 

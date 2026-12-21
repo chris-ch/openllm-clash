@@ -10,6 +10,7 @@ import qualified OpenLLM.CandidatesSpec (spec)
 import qualified OpenLLM.EngineSpec (spec)
 import qualified OpenLLM.ExponentialSpec (spec)
 import qualified OpenLLM.QuantiserSpec (spec)
+import qualified OpenLLM.SamplerSpec (spec)
 import qualified OpenLLM.TransformerSpec (spec)
 import qualified OpenLLM.ValueSumSpec (spec)
 import qualified OpenLLM.VectorUnitSpec (spec)
@@ -23,6 +24,7 @@ main = hspec $ do
   OpenLLM.EngineSpec.spec
   OpenLLM.ExponentialSpec.spec
   OpenLLM.QuantiserSpec.spec
+  OpenLLM.SamplerSpec.spec
   OpenLLM.TransformerSpec.spec
   OpenLLM.ValueSumSpec.spec
   OpenLLM.VectorUnitSpec.spec

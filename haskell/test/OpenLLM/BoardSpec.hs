@@ -161,7 +161,35 @@ spec = describe "Board" $ do
       L.nub images `shouldBe` [0, 0x812345]
       P.take 10 values `shouldBe` [151644, 4097, 0x21C01, 0x812345, 0, 1, 2, P.last (P.take 8 values), 50, 0]
       (values P.!! 7) `shouldSatisfy` (\c -> c >= 200 && c <= 203)
-      P.drop 10 values `shouldBe` [0x4F4C4C4D, 2, 0, 5, 151935] P.++ P.concatMap candidateWords [1 .. 4]
+      P.drop 10 values `shouldBe` [0x4F4C4C4D, 3, 0, 5, 151935] P.++ P.concatMap candidateWords [1 .. 4]
+
+    it "let the chip write on its own until a stop token" $ do
+      let (values, starts) = loopResults (writing 100 28 0x1C02 [Writing 0x50 (0x80000000 + 17)] P.++ answerReads 6 P.++ [Reading 0x50])
+      P.map (\s -> (head (inputs s), position s)) starts `shouldBe` [(5, 100), (8, 101), (11, 102), (14, 103)]
+      values `shouldBe` [4, 8, 11, 14, 17, 0, 0, 0, 0x12, 0x80000011]
+
+    it "let the chip write on its own until the limit, or the end of the context" $ do
+      let (values, starts) = loopResults (writing 100 3 0x1C02 [] P.++ answerReads 3)
+      P.map (head . inputs) starts `shouldBe` [5, 8, 11]
+      P.take 4 values `shouldBe` [3, 8, 11, 14]
+      let (values', starts') = loopResults (writing 8190 100 0x1C02 [] P.++ answerReads 2)
+      P.map position starts' `shouldBe` [8190, 8191]
+      P.take 3 values' `shouldBe` [2, 8, 11]
+
+    it "let the chip continue after a pass of several tokens, and halt when told to" $ do
+      let (values, starts) = loopResults (writing 40 0 0x21C02 [] P.++ answerReads 1)
+      starts `shouldBe` [Start (5 :> 6 :> 7 :> 0 :> Nil) 2 40 True 28]
+      P.take 1 values `shouldBe` [0]  -- the limit 0 ends the writing before the first choice
+      let (values', starts') = loopResults (writing 40 1000 0x21C02 [] P.++ [Pause 300, Writing 0x08 2, Pause 500, Reading 0x34, Reading 0x0C])
+      P.map position starts' `shouldBe` P.take (P.length starts') (40 : [43 ..])
+      P.map (head . inputs) (P.drop 1 starts') `shouldBe` P.take (P.length starts' - 1) [10, 13 ..]
+      P.length starts' `shouldSatisfy` (\n -> n > 3 && n < 20)
+      values' `shouldBe` [P.fromIntegral (P.length starts'), 0x12]
+
+    it "let the chip wait while the answer is full" $ do
+      let (values, starts) = loopResults (writing 0 600 0x1C02 [Writing 0x30 7] P.++ [Pause 25000, Reading 0x34, Writing 0x38 100, Pause 5000, Reading 0x34, Reading 0x800])
+      P.length starts `shouldBe` 600
+      values `shouldBe` [512, 600, 8 + 3 * 512]
 
   describe "memory test" $ do
     let place name = testAddress name ++# 0 :: BitVector 12
@@ -202,6 +230,31 @@ busResults list script = ([v | (Just v, _, _) <- rows], [s | (_, Just s, _) <- r
     (out, start, image, _) = registers bus ((/= 0) <$> left) ((> 150) <$> left) (pure (PortErrors False False)) (pure list)
     left = register (0 :: Int) ((\s n -> if isJust s then 200 else P.max 0 (n - 1)) <$> start <*> left)
     (bus, got) = processor script (pure False) out
+
+-- | Starts writing: tokens 5, 6 and 7 from a position, then the limit, the options and more writes, then waits for the
+-- end. The stand-in model offers the last token plus 3, after 30 cycles.
+writing :: BitVector 32 -> BitVector 32 -> BitVector 32 -> [Action] -> [Action]
+writing from limit options more =
+  [Writing 0x40 5, Writing 0x44 6, Writing 0x48 7, Writing 0x14 from, Writing 0x28 limit, Writing 0x18 options, Writing 0x2C 0]
+  P.++ more P.++ [Writing 0x08 1]
+
+-- | Waits for the end, then reads the number of tokens written, the first n tokens, the beats and the status.
+answerReads :: Int -> [Action]
+answerReads n = [Pause 3000, Reading 0x34] P.++ P.map (Reading . (0x800 +) . (4 *) . P.fromIntegral) [0 .. n - 1] P.++ [Reading 0x24, Reading 0x0C]
+
+loopResults :: [Action] -> ([BitVector 32], [Start])
+loopResults script = ([v | (Just v, _) <- rows], [s | (_, Just s) <- rows])
+ where
+  rows = sampleN 40000 (withClockResetEnable @System clockGen resetGen enableGen simulation)
+  simulation :: HiddenClockResetEnable System => Signal System (Maybe (BitVector 32), Maybe Start)
+  simulation = bundle (got, start)
+   where
+    (out, start, _, interrupt) = registers bus ((/= 0) <$> left) (pure False) (pure (PortErrors False False)) best
+    left = register (0 :: Int) ((\s n -> if isJust s then 30 else P.max 0 (n - 1)) <$> start <*> left)
+    best = register (repeat (repeat Nothing)) ((\s b -> case s of
+      Just Start{inputs, extra} -> repeat (Just (Candidate (inputs !! extra + 3) 0) :> repeat Nothing)
+      Nothing -> b) <$> start <*> best)
+    (bus, got) = processor script interrupt out
 
 -- | Performs the actions on the register bus: its signals, and the values read.
 processor :: HiddenClockResetEnable dom => [Action] -> Signal dom Bool -> Signal dom LiteOut -> (Signal dom LiteIn, Signal dom (Maybe (BitVector 32)))
