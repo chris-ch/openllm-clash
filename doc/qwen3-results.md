@@ -768,3 +768,39 @@ the KR260 (SK-KR260-G) for slightly under CHF 350, about CHF 105 more than its K
   KR260 data sheet (DS988 v1.0). Nothing has been run on either board.
 - **What changes:** the board setting in Vivado and the Linux setup. The generated hardware stays the same.
 - **Measurements before this date** name the KR260 in this document, but were made for the FPGA part that both boards share.
+
+## Comparison with a published design
+
+2026-12-21. Li et al., "Pushing up to the Limit of Memory Bandwidth and Capacity Utilization for Efficient LLM Decoding
+on Embedded FPGA", DATE 2025 ([arXiv:2502.10659](https://arxiv.org/abs/2502.10659)), runs Llama 2 7B on the KV260: the
+same FPGA and the same 19.2 GB/s memory as our KR260. **Their numbers are measured on a board; ours are estimates from
+simulation and synthesis.**
+
+| | The paper | Our design |
+| --- | --- | --- |
+| Model | Llama 2 7B, 3.5 GB of weights | Qwen3-1.7B with thinking mode, about 4 times smaller |
+| Weights | 4-bit, groups of 128 (AWQ) | 4-bit, groups of 32 (GPTQ) |
+| Arithmetic | 16-bit floating point | Integers only: INT8 activations, fixed-point logits |
+| KV cache | 8-bit | 8-bit |
+| Context | Up to 1,024 tokens | 8,192 tokens |
+| Clock | 300 MHz | 250 MHz |
+| LUTs | 78,000 (67%) | 40,682 (35%) |
+| DSPs | 291 (24%) | 606 (49%) |
+| Block RAM / UltraRAM | 36.5 / 10 | 69.5 / 12 |
+| Power, Vivado estimate | 6.6 W | 4.3 W |
+| Operating system | None | Linux in the lower 2 GB |
+| Positions per pass | 1 | 4, with guessing in the software |
+| Speed | 4.9 tokens/s, measured | 17 tokens/s without guessing, about 24 with; estimated |
+| Memory bandwidth used | 84.5%, measured | 80% assumed in our estimates |
+| Quality | Not reported | Measured on thinking problems against the original |
+
+- **Tokens per second cannot be compared directly**, because their model is 4 times larger. The fair comparison is the
+  share of the memory bandwidth used. Their measured 84.5% supports the 80% we assume, at least without an operating system.
+- **We go past their limit.** Their best case is one token per read of all the weights. Checking four positions per pass
+  with guessing gives us about 1.76 tokens per read.
+- **The same memory split.** They also keep the model in the upper 2 GB. Their 7B model leaves no room for Linux; ours does.
+- **Different arithmetic.** Their 16-bit floating point costs LUTs. Our integers take half the LUTs and more DSPs.
+- **Context.** Our speed falls from about 17 to 11 tokens/s (without guessing) as the context fills. The paper does not say
+  how its speed depends on context, and 1,024 tokens are too few for thinking answers.
+- **Source:** the paper's web page was cut off when read, so its comparison with other devices and its conclusions were
+  read from a summary only.
