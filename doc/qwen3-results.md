@@ -833,3 +833,24 @@ simulation and synthesis.**
   takes the set-up back. Set-up and undo were tested on copies of the system files, `report` not yet.
 - **Not checked:** anything on a real board, and the KV260 in particular.
 - **Corrected:** the comparison with the published design showed the size of the `chip-writing` chip.
+
+## Rules for designs that reuse these modules
+
+2026-12-26. The memory ports, register bus, AXI types and `tools/board.tcl` can serve other designs as a library. Three
+things that do not fail here would trip up such a design, and one limit of the board set-up is worth knowing.
+
+- **tokenizers is limited to versions below 1.0.** tokenizers 1.0.1 is out, and with it `host/text.py` fails at once:
+  `'tokenizers.Tokenizer' object has no attribute 'encode'` (measured). The same call works with 0.23.3, the version in
+  the lock. The board package installs the locked version, so nothing failed so far; re-locking or installing with pip
+  would have given 1.0.1. The limit is now in `host/pyproject.toml`, and the new lock still has 0.23.3.
+  The test suite itself cannot run with 1.0, because `transformers`, its reference, does not accept tokenizers 1.0 yet.
+- **Bursts must stay within a page of 4 KiB.** `OpenLLM.Board.MemoryPorts` now says so in its header and at
+  `memoryPorts`. From the code: otherwise the pieces after the end of the page wrap to the start of the same page, and a
+  piece that crosses the end is an AXI burst across 4 KiB, which AXI forbids. The simulator stops with "wrong burst".
+  Our own design keeps to this rule; a design that makes bursts starting anywhere has to cut them first. Comments only.
+- **`tools/board.tcl` reads one Verilog file.** Now said at the top of the script; a design that Clash writes as several
+  files must be joined first. Our two designs are one file each. The logic is unchanged, so no new build was needed.
+- **Only one `mem=` option at a time.** Our set-up adds `mem=2047M`. Another project on the same board with its own
+  `mem=` option conflicts with it, so `doc/board-setup.md` now says to remove that option first.
+
+Tests after the changes: `make test-host` 50 passed, `make test` 40 examples, 0 failures.

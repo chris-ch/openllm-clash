@@ -759,7 +759,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "jinja2" },
-    { name = "tokenizers", specifier = ">=0.21" },
+    { name = "tokenizers", specifier = ">=0.21,<1" },
 ]
 
 [package.metadata.requires-dev]

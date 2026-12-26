@@ -5,7 +5,7 @@ description = "The software side of the accelerator: text in, text out"
 requires-python = ">=3.10"
 dependencies = [
     "jinja2",
-    "tokenizers>=0.21",
+    "tokenizers>=0.21,<1",  # 1.0 changed its interface
 ]
 
 [dependency-groups]

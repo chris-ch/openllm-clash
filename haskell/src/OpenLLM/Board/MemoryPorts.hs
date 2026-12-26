@@ -5,6 +5,10 @@
 -- piece is only requested when the buffer has room for it, so the ports never have to wait for the model.
 --
 -- Writes are single beats and rare. They all go through port 0.
+--
+-- The caller must keep every burst within one page of 4 KiB (64 beats); nothing here checks it. Otherwise the pieces
+-- after the end of the page wrap to its start, and a piece that crosses the end breaks the AXI rule against bursts
+-- across 4 KiB.
 module OpenLLM.Board.MemoryPorts
   ( Page, PortErrors(..), memoryPorts
   ) where
@@ -35,6 +39,7 @@ data Remaining = Remaining
 data Request = Request (Unsigned 40) (Unsigned 5)  -- ^ byte address, beats of 64 bytes (1 to 16)
   deriving (Generic, NFDataX, Show, Eq)
 
+-- | Every burst must stay within one page of 4 KiB, see above.
 memoryPorts
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom Page                     -- ^ where the model image starts

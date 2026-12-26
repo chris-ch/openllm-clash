@@ -3,6 +3,9 @@
 #
 #   vivado -mode batch -source tools/board.tcl -tclargs <design> <its Verilog file> <output dir> [MHz]
 #
+# It reads one Verilog file. Clash can write several for one design, one per separately named block: join them into
+# one first.
+#
 # The registers are at physical address 0xA000_0000. The four memory ports reach all 4 GB of memory.
 
 lassign $argv DESIGN RTL OUT_DIR MHZ

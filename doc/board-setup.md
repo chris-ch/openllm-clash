@@ -52,7 +52,7 @@ sudo reboot
 ```
 
 This installs the two chips and tells Linux to use only the lower half of the 4 GB of memory. The upper half is for the
-model.
+model. If another project has set its own `mem=` option, remove it first: only one can be set at a time.
 
 ## 5. Use it, in this order the first time
 
