@@ -6,6 +6,7 @@
 #   ./openllm check         compare the chip with the Python model
 #   ./openllm chat          chat with the chip; --no-think answers without thinking
 #   ./openllm report        run both tests and one question, and write the results to report.txt
+#   ./openllm diagnose      if check fails: do the processor and the chip see the same memory, and one layer alone
 #   ./openllm undo          give Linux all its memory back and remove the chips; then restart the board
 set -euo pipefail
 
@@ -56,6 +57,12 @@ case $command in
     echo "The results are in $PWD/report.txt"
     exit $result
     ;;
+  diagnose)
+    { load openllm-memory-test && run host/diagnose.py --board memory &&
+      load openllm && run host/diagnose.py --board model; } 2>&1 | tee diagnosis.txt
+    sed -i 's/.*\r//' diagnosis.txt
+    echo "The results are in $PWD/diagnosis.txt"
+    ;;
   undo) sudo xmutil unloadapp >/dev/null || true; sudo ./setup.sh --undo ;;
-  *) sed -n '2,9p' openllm; exit 2 ;;
+  *) sed -n '2,10p' openllm; exit 2 ;;
 esac

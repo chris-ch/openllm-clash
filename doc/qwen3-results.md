@@ -854,3 +854,33 @@ things that do not fail here would trip up such a design, and one limit of the b
   `mem=` option conflicts with it, so `doc/board-setup.md` now says to remove that option first.
 
 Tests after the changes: `make test-host` 50 passed, `make test` 40 examples, 0 failures.
+
+## First run on a real board
+
+2026-12-28. A tester ran the test package (`2f39245`) on a KR260 rev B with Ubuntu 24.04.2 (kernel 6.8.0-1015-xilinx).
+
+**Works, measured:**
+- Ubuntu starts with `mem=2047M`; Linux uses memory only up to 0x7fefffff. Both chips load.
+- The chip's clock: about 246 MHz, measured roughly by the software against 250 MHz; within the 5% that the test allows.
+- Memory: 2 GB filled and read back three times, 0 wrong beats.
+- Speed of a long read: 15.42 GB/s, 80% of the peak (our estimates assumed 83%). The test turns this into 16.2 tokens/s
+  without guessing, against 16.7 estimated. KV reads: 45% of the peak for 100 positions, 75% for 1,000, 79% for 8,192.
+- The model is loaded, and the chip reads the same sum over it as the file has.
+- The cycles of a pass match the simulation, with the board's memory slightly slower: 12.75 million for a pass without
+  output (12.27 in simulation with a beat every cycle), 15.39 million with output (14.87), 16.83 million for four
+  tokens (16.38). So the chip runs through all layers and reads all weights.
+
+**Fails:** all 280 candidates are wrong, and the chat writes nonsense. So the chip computes wrong values, although the
+control flow and the memory work.
+
+**What the memory test does not show:** the chip fills and reads back its own pattern, and the model check compares
+only a sum. Neither notices if the processor and the chip see bytes in different places. Nor do they show whether data
+that the chip writes during a pass (K and V) is visible when it reads it back right away.
+
+**Ruled out, measured in simulation:** that the design relies on zeros in memory it has not written. The simulator now
+fills all memory after the model with noise, as on a board after the memory test; the complete model still gives 280 of
+280 candidates right.
+
+**Next, on the board:** `./openllm diagnose`. It checks that the processor and the chip see the same bytes in both
+directions, at the start of the KV cache and at the end of the memory, and runs one layer and all layers with each pass
+twice. If only the second run of one layer is right, K and V are read before the written values are visible.

@@ -36,11 +36,19 @@ int main(int argc, char** argv) {
   pauses = argc > 4;
   auto* memory = static_cast<uint8_t*>(mmap(nullptr, MEMORY, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
   if (memory == MAP_FAILED) { std::cerr << "not enough memory\n"; return 2; }
+  size_t loaded = 0;
   if (std::string(argv[1]) != "-") {
     FILE* f = fopen(argv[1], "rb");
     if (!f) { std::cerr << "cannot load " << argv[1] << "\n"; return 2; }
-    fread(memory, 1, MEMORY, f);
+    loaded = fread(memory, 1, MEMORY, f);
     fclose(f);
+  }
+  // The memory of a real board is never empty, for example after the memory test, so a design that relies on zeros
+  // where it has not written fails here too.
+  uint32_t noise = 987654321;
+  for (size_t at = loaded & ~size_t(3); at + 4 <= MEMORY; at += 4) {
+    noise = noise * 1664525 + 1013904223;
+    if (at >= loaded) memcpy(memory + at, &noise, 4);
   }
 
   VerilatedContext context;

@@ -6,6 +6,7 @@ For each position: the token, and the 20 best candidates with their logits. New 
 """
 import argparse
 import json
+from pathlib import Path
 
 import torch
 from transformers import AutoTokenizer
@@ -24,6 +25,7 @@ def main():
     parser.add_argument("--chat", action="store_true", help="use the chat template, with thinking")
     parser.add_argument("--new", type=int, default=3)
     parser.add_argument("--layers", type=int, default=LAYERS, help="use only the first layers, for a quick test")
+    parser.add_argument("--out", type=Path, default=OUT, help=f"default: {OUT.relative_to(DATA.parent)}")
     args = parser.parse_args()
     integer.LAYERS = args.layers
     tokenizer = AutoTokenizer.from_pretrained(ORIGINAL)
@@ -40,8 +42,8 @@ def main():
         steps.append((tokens[position], [(t, logits[t]) for t in best]))
         if position >= prompt - 1:
             tokens.append(best[0])
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(dict(layers=args.layers, steps=steps)))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(dict(layers=args.layers, steps=steps)))
     print(prompt, "tokens:", repr(tokenizer.decode(tokens[:prompt])), "->", repr(tokenizer.decode(tokens[prompt:])))
 
 
