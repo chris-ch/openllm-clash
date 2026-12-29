@@ -36,7 +36,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | Two products per DSP slice in the engine | Four positions take fewer LUTs than one did before; see [four positions per pass](#four-positions-per-pass) |
 | 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
-| 2026-12-21 | Keep the chip writing on its own on the branch `chip-writing`, out of `main` | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
+| 2026-12-21 | Keep the chip writing on its own out of the project | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
 | 2026-12-21 | No guessing in hardware, ever | Guessing stays in the Python software, where the chip already gives it what it needs |
 | 2026-12-29 | Split products that are too wide for one DSP slice by hand, and stop the build if Vivado still loses a register | Vivado 2025.2 built some of them wrongly without a warning; see the [first run on a real board](#first-run-on-a-real-board) |
 
@@ -681,11 +681,11 @@ together, the real clock, and the loading time. The memory test measures the clo
 
 ### Writing on its own, kept aside
 
-2026-12-21. Step 3 of the plan is built on the branch `chip-writing`: the chip chooses the next token itself, stops at
+2026-12-21. Step 3 of the plan was built as an experiment: the chip chooses the next token itself, stops at
 stop tokens or a limit, and writes the answer into a buffer that the software reads. On the simulated chip it gave the
 same tokens as the software for the same seed, and the full design still met 250 MHz with 2,410 more LUTs.
 
-**Not merged into `main`**, because nobody guesses in that mode: each pass gives one token instead of about 1.76, so it is
+**Not kept in the project**, because nobody guesses in that mode: each pass gives one token instead of about 1.76, so it is
 about 1.7 times slower than the software choosing with guessing. The software already gets everything it needs from
 the chip to guess, so the only cost of the normal mode is the round trip to the ARM processor between passes.
 
@@ -825,7 +825,7 @@ simulation and synthesis.**
 `make board-download` packs both chips, the software, the 4-bit model, the licences and the
 [tester's guide](board-testers.md) into one file of 828 MB. Testers need neither Vivado nor a GPU.
 
-- **Rebuilt from `main` first,** because `temp/board` still held the chip of the branch `chip-writing`. Packing that chip
+- **Rebuilt from `main` first,** because `temp/board` still held the chip of the [experiment that writes on its own](#writing-on-its-own-kept-aside). Packing that chip
   with the software of `main` would have given a package that cannot work. Rebuild both chips after changing branches.
 - **Checked:** the new files are identical, bit for bit, to those built from `main` on 2026-12-20. Both chips meet 250 MHz
   (slack 0.120 ns and 0.319 ns). In simulation, 280 candidates of the complete model were checked, 0 wrong, and the memory
@@ -833,7 +833,7 @@ simulation and synthesis.**
 - **New on the board:** `./openllm report` runs both tests and one question and writes `report.txt`; `./openllm undo`
   takes the set-up back. Set-up and undo were tested on copies of the system files, `report` not yet.
 - **Not checked:** anything on a real board, and the KV260 in particular.
-- **Corrected:** the comparison with the published design showed the size of the `chip-writing` chip.
+- **Corrected:** the comparison with the published design showed the size of that experiment's chip.
 
 ## Rules for designs that reuse these modules
 
