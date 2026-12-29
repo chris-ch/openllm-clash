@@ -52,40 +52,15 @@ Those are the estimates for one position per pass. Weights read once can serve s
 chip. Since 2026-12-20 the chip handles four: the two prompt waits become about 15 s and 70 s, and guessing repeated text
 raises generation to about 24 tokens/s on average ([results](qwen3-results.md#four-positions-per-pass)).
 
-## What must change
-
-The analysis of the Llama 2 design from before the work on Qwen3 began. That code was removed on 2026-12-20 and is kept
-under the tag `llama2-final`; the new design is in `OpenLLM.*`.
-
-### Already supported
-
-Grouped KV heads (two query heads per KV head, as Qwen3 needs), SiLU-gated FFN, RMSNorm, shared
-embeddings, and weights streamed from DRAM. The RoPE base only affects the cos/sin tables, which are
-loaded from DRAM.
+## Design choices
 
 ### Compute
 
-- **Too many multipliers.** Every Q, K and V head has its own 64-lane `parallel64RowProcessor`, and
-  the output projection has another. For Qwen3 that is 33 engines, 2,112 lanes and about 4,200 DSPs,
-  against 1,248 on the KR260. All of them wait on the same weights port.
-- **Slow FFN.** `FFNProjector` uses 4 lanes. The Qwen3 FFN would take 264 million cycles per token,
-  or 1.3 s at 200 MHz.
-- **Slow attention.** `KVCacheBankController` handles one element per cycle, about 300 cycles per
-  cached position. At 8,192 positions that is roughly 0.34 s per token.
-- **Activations in registers.** `rcColumn` is a full `Vec ModelDimension FixedPoint`: 65,536 bits per
-  copy for Qwen3. This already causes Vivado to run out of memory.
-
-One shared engine with 256 multipliers, fed from on-chip memory, replaces all of these. A 64-byte beat
-carries either 128 weights, or 64 cached K values that are each used by two query heads. The weighted
-sum of V uses a separate 128-multiplier unit, because it keeps a running sum per element.
+One shared engine with 256 multipliers, fed from on-chip memory, does all matrix products. A 64-byte beat carries either
+128 weights, or 64 cached K values that are each used by two query heads. The weighted sum of V uses a separate
+128-multiplier unit, because it keeps a running sum per element.
 
 ### Numeric range
-
-In the current RTL, `FixedPoint` is `SFixed 12 20`, with a range of ±2048, and its arithmetic saturates.
-The sums in `RmsNormSeq`, `AttentionHead` and `parallel64RowProcessor` use that same type and are too
-narrow for Qwen3. For example, the norm saturates once the mean square of 2,048 elements reaches 1.
-
-The target architecture avoids this in three ways:
 
 - Values are INT8 at the multipliers, and sums are integers wide enough for the worst case
   ([accumulator widths](qwen3-sizes.md#3-accumulator-widths)).
@@ -95,11 +70,9 @@ The target architecture avoids this in three ways:
 
 ### Data formats
 
-- **4-bit weights.** `RowI8E` has one power-of-two exponent per row, which is likely too coarse for
-  4 bits. Proposed layout for a 2,048-column row: 16 beats of weights plus 1 beat of 64 group scales.
-  A 6,144-column row takes 48 + 3 beats.
-- **Output matrix (WO).** It is stored per head, as 128-column rows. Merging the heads into
-  2,048-column rows avoids wasting space on alignment.
+- **4-bit weights.** A 2,048-column row is 16 beats of weights plus 1 beat of 64 group scales. A 6,144-column row takes
+  48 + 3 beats.
+- **Output matrix (WO).** The heads are merged into 2,048-column rows, which avoids wasting space on alignment.
 - **INT8 activations.** Each vector is computed at 32 bits, then quantised once its largest value is
   known.
 - **INT8 KV cache.** Each head vector takes exactly 2 beats. Scales are kept in a separate region so
@@ -109,12 +82,12 @@ The target architecture avoids this in three ways:
 
 ### Model
 
-- **QK-Norm.** New RMSNorm of size 128 on every query and key vector, after projection and before RoPE.
-- **RoPE ordering.** The RTL rotates adjacent pairs (0,1), (2,3)…. Hugging Face weights pair element
-  `i` with `i + 64`. The converter must reorder the Q and K rows and the QK-Norm weights to match.
-- **Sampling.** Keep only the 20 best candidates instead of all 151,936 logits, which would need over half
+- **QK-Norm.** RMSNorm of size 128 on every query and key vector, after projection and before RoPE.
+- **RoPE ordering.** The hardware rotates adjacent pairs (0,1), (2,3)…. Hugging Face weights pair element
+  `i` with `i + 64`. The converter reorders the Q and K rows and the QK-Norm weights to match.
+- **Sampling.** Only the 20 best candidates are kept instead of all 151,936 logits, which would need over half
   of the KR260's block RAM.
-- **Host software.** Runs on the KR260's own ARM processor, under Linux. New safetensors converter, byte-level BPE tokenizer, chat template and stop tokens.
+- **Host software.** Runs on the KR260's own ARM processor, under Linux: tokenizer, chat template and stop tokens.
 
 ## Phases
 
@@ -174,13 +147,10 @@ The code is in [`python/`](../python/); results and decisions are logged in
 These limits are proposals. Perplexity alone is not enough, because small errors can build up over a long
 chain of reasoning. If the limits are missed, consider 5- or 6-bit weights, or training with quantisation.
 
-### Phase 2: shared engine, on the existing Llama models
+### Phase 2: shared engine
 
-Keeps the existing tests as the reference while the architecture changes.
-
-**Changed on 2026-12-20:** instead of moving the Llama design over step by step, the Qwen3 layer is built new from
-tested blocks (`OpenLLM.*`), with the 4-bit and INT8 formats of phase 3 from the start. The Python model is the
-reference. Items below that only concern the migration are no longer needed.
+The Qwen3 layer is built from tested blocks (`OpenLLM.*`), with the 4-bit and INT8 formats from the start. The Python model is
+the reference.
 
 - [ ] Size every accumulator from its inputs and term count, and add worst-case tests
 - [x] Build the engine with 256 multipliers, checked against the test vectors: 14,257 LUTs, 300 MHz on the
@@ -195,17 +165,13 @@ reference. Items below that only concern the migration are no longer needed.
 - [x] Connect all blocks into a complete Qwen3 layer. With real weights at full size it matches the Python model exactly:
       26,285 LUTs, 300 MHz ([results](qwen3-results.md#complete-layer))
 - [x] Quantise activations to INT8 at the engine input
-- [ ] Move the FFN, Q/K/V, WO and output projection onto it, one at a time
 - [x] Move the Q·K product onto it and connect the V accumulation unit
 - [x] Compute attention in two passes per KV head: all K, then all V
 - [x] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
-- [ ] Remove the per-head engines and the `Vec` activation registers
 - [x] Make the number of positions per pass a parameter of the engine; the first version uses 1
 - [x] Synthesise for the KR260 and record area and timing; if it does not fit, stop and revise the engine
 
-**Done when** `make test` passes, the 260K model matches a Python model using the same INT8 activations,
-its generated text stays sensible, and synthesis finishes with one engine at 240 MHz or more. The
-current 260K reference values assume 32-bit activations, so they must be regenerated.
+**Done when** `make test` passes, and synthesis finishes with one engine at 240 MHz or more.
 
 ### Phase 3: 4-bit weights and INT8 KV cache
 

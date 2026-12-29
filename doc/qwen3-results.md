@@ -34,7 +34,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-20 | ARM software first, then four positions per pass, then the generation loop in hardware | The software is needed to test the board; sharing reads brings the speed; see the [next steps](qwen3-plan.md#next-steps-after-the-complete-chip) |
 | 2026-12-20 | Hardware and its interface in Haskell, software for the ARM processor in Python, simulation in C++ | Each language where it fits best; the registers and the memory layout are defined only once, in Haskell |
 | 2026-12-20 | Two products per DSP slice in the engine | Four positions take fewer LUTs than one did before; see [four positions per pass](#four-positions-per-pass) |
-| 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it; it is kept under the tag `llama2-final` |
+| 2026-12-20 | Remove the Llama 2 design | Qwen3 does not use any of it |
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 | 2026-12-21 | Keep the chip writing on its own on the branch `chip-writing`, out of `main` | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
 | 2026-12-21 | No guessing in hardware, ever | Guessing stays in the Python software, where the chip already gives it what it needs |
