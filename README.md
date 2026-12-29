@@ -2,9 +2,9 @@
 
 **A language model that thinks before it answers, on a small FPGA board, with the hardware written in Haskell.**
 
-This project turns [Qwen3-1.7B](https://github.com/QwenLM/Qwen3), with thinking mode and an 8K context, into a chip design
-for the AMD Kria KR260, a board of about $350. The hardware is written in [Clash](https://clash-lang.org/), which compiles
-Haskell to Verilog.
+This project turns [Qwen3-1.7B](https://github.com/QwenLM/Qwen3), with thinking mode and an 8K context, into a hardware
+design for the AMD Kria KR260, a board of about $350. It is written in [Clash](https://clash-lang.org/), which compiles Haskell
+to Verilog, and runs on the board's FPGA. On these pages, "the chip" means the FPGA with this design loaded.
 
 <p align="center">
   <a href="https://github.com/QwenLM/Qwen3"><picture>
@@ -34,6 +34,14 @@ Haskell to Verilog.
 > [ready-made packages](https://github.com/chris-ch/openllm-clash/releases). Test package 1 still has the first, faulty
 > version.
 
+<p align="center">
+  <img src="assets/output-on-kr260.png" width="800" alt="Terminal output from the KR260 running Qwen3-1.7B. Asked how many primes lie between 10 and 30, it thinks step by step and answers 6. 1,000 tokens in 46 seconds, 22.2 tokens per second.">
+</p>
+
+<p align="center">
+  <sub>What the board wrote on 29 December 2026, shortened at each "…". The answer stopped at the test's limit of 1,000 tokens.</sub>
+</p>
+
 ## Results
 
 | | | |
@@ -48,8 +56,8 @@ Haskell to Verilog.
 | Block RAM, UltraRAM | 68 (47%), 12 (19%) | After place and route |
 
 The estimates are calculated from the clock cycles of the simulated chip and assume that the board's memory reaches 83% of
-its peak; 81% was measured. A [published design](doc/qwen3-results.md#comparison-with-a-published-design) with the same FPGA and memory measured
-84.5%, but without an operating system; ours shares the memory with Linux.
+its peak; 81% was measured. A [published design](doc/qwen3-results.md#comparison-with-a-published-design) with the same FPGA
+and memory measured 84.5%, but without an operating system; ours shares the memory with Linux.
 
 ## How it works
 
@@ -99,7 +107,7 @@ make simulate PROMPT='The capital of France is' NEW=10    # let the simulated ch
 make check-model    # run the complete model in simulated hardware and compare it with Python
 make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
-make check-netlist  # the same for one layer of the chip as Vivado built it, after `make bitstream`
+make check-netlist  # compare one layer of that chip, as Vivado built it, with Python
 make check-memory   # run the memory test on simulated hardware, about a minute
 make bitstream-memory  # build the memory test for the board, to temp/board-memory/openllm.bit
 make board-package  # collect everything that the board needs, then: make board-copy BOARD=ubuntu@<address>

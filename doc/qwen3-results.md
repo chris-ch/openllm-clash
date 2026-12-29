@@ -38,6 +38,7 @@ accuracy and no clear rise in answers that run out of tokens.
 | 2026-12-19 | Judge quality on thinking problems as well as perplexity | Small errors can build up over long reasoning |
 | 2026-12-21 | Keep the chip writing on its own on the branch `chip-writing`, out of `main` | Without guessing it is about 1.7 times slower; see [writing on its own](#writing-on-its-own-kept-aside) |
 | 2026-12-21 | No guessing in hardware, ever | Guessing stays in the Python software, where the chip already gives it what it needs |
+| 2026-12-29 | Split products that are too wide for one DSP slice by hand, and stop the build if Vivado still loses a register | Vivado 2025.2 built some of them wrongly without a warning; see the [first run on a real board](#first-run-on-a-real-board) |
 
 ## Published 4-bit checkpoints
 

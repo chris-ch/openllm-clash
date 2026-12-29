@@ -4,7 +4,8 @@ Thank you for trying this. The package contains a chip design that runs the lang
 needs. You do not have to build anything.
 
 **It has run on one real board so far,** a KR260, and gave the right results there. Test package 1 still has the first
-version, which loads and runs but computes wrong numbers. On your board it may work, or fail. Both help: even the memory speed alone is worth sending.
+version, which loads and runs but computes wrong numbers: use the newest package. On your board it may work, or fail. Both
+help: even the memory speed alone is worth sending.
 
 ## What you need
 
@@ -48,9 +49,9 @@ This runs, in this order, and stops at the first failure:
 
 | Part | What it does | What we hope for |
 | --- | --- | --- |
-| Memory test | Fills and reads back 2 GB, measures the speed, loads the model | 0 wrong beats, close to 16 GB/s |
+| Memory test | Fills and reads back 2 GB, measures the speed, loads the model | 0 wrong beats, about 15.5 GB/s |
 | Check | Compares the chip's results with the Python model | 280 candidates checked, 0 wrong |
-| Question | Answers one question, with thinking | A sensible answer, at about 17 tokens/s or more |
+| Question | Answers one question, with thinking | A sensible answer, at about 22 tokens/s |
 
 If all is well, talk to it: `./openllm chat`. `/new` starts again, and Ctrl-D quits.
 
@@ -59,6 +60,8 @@ If all is well, talk to it: `./openllm chat`. `/new` starts again, and Ctrl-D qu
 Please open an [issue](https://github.com/chris-ch/openllm-clash/issues) with the content of `report.txt`, whether it
 worked or not. It contains the board type, the Linux version and the results, but no names, addresses or serial numbers.
 Have a look before you send it.
+
+If the check found wrong candidates, please also run `./openllm diagnose` and send `diagnosis.txt`.
 
 If the board froze, tell us which line was the last on the screen. If a chip did not load, the end of `sudo dmesg` helps.
 The [board guide](https://github.com/chris-ch/openllm-clash/blob/main/doc/board-setup.md#if-something-goes-wrong) explains

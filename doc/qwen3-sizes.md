@@ -5,7 +5,8 @@ Sizes for the target architecture described in the [implementation plan](qwen3-p
 How to read the figures:
 
 - **Exact**: follows from the model shape and the chosen formats (sections 1 to 6).
-- **Estimate**: performance and FPGA resources (sections 7 to 9). Nothing has been synthesised yet.
+- **Estimate**: performance (section 8), from before the first run on a board; what was measured there is noted.
+- **Measured**: FPGA resources (section 9), after place and route.
 - Units: 1 KiB = 1,024 bytes; MB and GB are decimal. A *beat* is one 64-byte transfer.
 
 ## 1. Model
@@ -337,6 +338,10 @@ without an operating system.
 With four positions per pass and [guessing](qwen3-results.md#guessing-in-the-software), this becomes about 28 tokens/s with
 an empty context and 16 with a full one, at 250 MHz, for answers to maths problems.
 
+**Measured on a KR260,** 2026-12-29: 15.47 GB/s for the weights (81%), 22.2 and 23.5 tokens/s with guessing over answers of 1,000
+and 3,878 tokens, and 16.3 tokens/s without guessing, calculated from the memory speed
+([results](qwen3-results.md#first-run-on-a-real-board)).
+
 ### Prompt processing
 
 The output projection and sampling are skipped for all prompt tokens except the last.
@@ -379,10 +384,10 @@ controller and the host processor are hard blocks outside the programmable logic
 
 | Block | LUTs | DSPs | BRAM36 | UltraRAM |
 | ----- | ---- | ---- | ------ | -------- |
-| Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers | 36,431 | 601 | 68 | 12 |
-| **Complete chip**, with memory ports and registers | **38,272** | **601** | **68** | **12** |
+| Complete model: engine, attention, vector unit, INT8 converter, candidates, all their buffers; on its own, before the [corrected multipliers](qwen3-results.md#first-run-on-a-real-board) | 36,431 | 601 | 68 | 12 |
+| **Complete chip**, with memory ports and registers | **40,624** | **601** | **68** | **12** |
 | Available | 117,120 | 1,248 | 144 | 64 |
-| Share | 33% | 48% | 47% | 19% |
+| Share | 35% | 48% | 47% | 19% |
 
 The blocks were also measured one by one ([results](qwen3-results.md#shared-engine)). For comparison: the published design
 uses 78,000 LUTs (67%).

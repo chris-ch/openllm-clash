@@ -3,7 +3,9 @@
 Run Qwen3-1.7B on an FPGA with 4-bit weights, INT8 activations, an INT8 KV cache and an 8,192-token
 context, with thinking mode working. All sizes are in the [size specification](qwen3-sizes.md).
 
-Performance and resource figures in this document are estimates. Nothing has been synthesised yet.
+**Status, 2026-12-29:** the complete chip runs on a real KR260, with the right results and 22 to 24 tokens/s
+([results](qwen3-results.md#first-run-on-a-real-board)). The size and speed figures below are the estimates of the planning, unless
+they say otherwise.
 
 ## Target
 
@@ -199,7 +201,7 @@ reference. Items below that only concern the migration are no longer needed.
 - [x] Merge the KV and weight memory ports into one, with bursts of at most 64 beats
 - [ ] Remove the per-head engines and the `Vec` activation registers
 - [x] Make the number of positions per pass a parameter of the engine; the first version uses 1
-- [ ] Synthesise for the KR260 and record area and timing; if it does not fit, stop and revise the engine
+- [x] Synthesise for the KR260 and record area and timing; if it does not fit, stop and revise the engine
 
 **Done when** `make test` passes, the 260K model matches a Python model using the same INT8 activations,
 its generated text stays sensible, and synthesis finishes with one engine at 240 MHz or more. The
@@ -243,9 +245,9 @@ checks should use single layers, or Verilator on the generated Verilog.
 - [x] Add the adapter from the 512-bit port to the processor's four 128-bit memory ports
       ([results](qwen3-results.md#complete-chip))
 - [x] Keep Linux out of the upper 2 GB of memory, with a limit at start-up instead of a device tree entry
-      ([results](qwen3-results.md#software-for-the-board)); not yet tried on a board
+      ([results](qwen3-results.md#software-for-the-board)); works on the board
 - [x] Add the [control registers](qwen3-sizes.md#registers) the ARM processor uses to start the accelerator and read tokens
-- [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, 28% of the LUTs
+- [x] Place and route the complete chip for the KR260 (`make bitstream`): 250 MHz, now with 35% of the LUTs
 
 **Done when** timing closes at 240 MHz or more with the memory adapter included.
 
@@ -254,7 +256,7 @@ checks should use single layers, or Verilator on the generated Verilog.
 - [x] Measure the real memory bandwidth through the four ports, first with a small test design
   - [x] Build the test design and its program, and check them in simulation (`make check-memory`)
   - [x] Run it on the board (a tester's KR260, 2026-12-29)
-- [ ] Follow the [board guide](board-setup.md): load the weights from the SD card, check them with the memory test
+- [ ] On our own board: follow the [board guide](board-setup.md): load the weights from the SD card, check them with the memory test
 - [x] Compare the candidates with the Python model (`./openllm check` on the board): 280 checked, 0 wrong
 - [ ] Measure speed at 0, 2,048 and 4,000 tokens of context
 
@@ -264,12 +266,12 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 Agreed on 2026-12-20, in this order:
 
-1. [ ] **Simple software for the ARM processor**, needed for phase 6. It is also the reference for step 3.
+1. [x] **Simple software for the ARM processor**, needed for phase 6. It is also the reference for step 3.
    - [x] One definition of the registers and the memory layout, in Haskell, exported for the software (`make interface`)
    - [x] Python program in [`host/`](../host/): text to tokens and back, chat format with thinking mode, stop tokens, and
      the random choice among the 20 candidates
    - [x] The same program drives the simulated hardware (`make simulate`, `make simulate-chat`)
-   - [x] Access to the real registers and memory on the board, and loading the model from the SD card; not yet tried on a board
+   - [x] Access to the real registers and memory on the board, and loading the model from the SD card; works on the board
 2. [x] **Four positions per pass in hardware**, so that four tokens share each read of the weights. A 1,000-token prompt
    then takes about 15 s instead of about 50 s, and [guessing](qwen3-results.md#guessing-in-the-software) raises
    generation from about 15 to 24 tokens/s on saved answers ([results](qwen3-results.md#four-positions-per-pass)).
@@ -277,7 +279,7 @@ Agreed on 2026-12-20, in this order:
    - [x] Memories, vector unit and INT8 converter for four positions in turn
    - [x] Two attention units, in two rounds for positions 3 and 4
    - [x] Candidates for each position; registers for up to four tokens
-   - [x] The complete chip meets 250 MHz, with 33% of the LUTs and 48% of the DSPs
+   - [x] The complete chip meets 250 MHz, with 35% of the LUTs and 48% of the DSPs
    - [x] Software: prompts in groups of four
    - [x] Software: guessing repeated text
 3. [ ] **Generation loop, stop tokens and random choice in hardware**, so that the chip writes a whole answer on its own.

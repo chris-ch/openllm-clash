@@ -18,6 +18,7 @@ is made here with `make board-download`.
 make bitstream           # the chip with the model, about 25 minutes
 make bitstream-memory    # the memory test, a few minutes
 make check-model         # also saves the expected results for the board
+make check-netlist       # one layer of the chip as Vivado built it, about 10 minutes; also saves results for the board
 make board-package       # collects everything in temp/kr260/openllm (913 MB)
 ```
 
@@ -59,9 +60,11 @@ model. If another project has set its own `mem=` option, remove it first: only o
 
 | Command | What it does | What to expect |
 | ------- | ------------ | -------------- |
-| `./openllm memory-test` | Checks 2 GB of memory, measures its speed, loads the model and checks it | 0 wrong beats; at most 16 GB/s; "the chip sees the complete model" |
+| `./openllm memory-test` | Checks 2 GB of memory, measures its speed, loads the model and checks it | 0 wrong beats; about 15.5 GB/s; "the chip sees the complete model" |
 | `./openllm check` | Compares the chip with the Python model | 280 candidates checked, 0 wrong |
-| `./openllm chat` | Chat; `/new` starts again, Ctrl-D quits | About 17 tokens/s or more if the memory is as fast as hoped |
+| `./openllm chat` | Chat; `/new` starts again, Ctrl-D quits | About 22 tokens/s; 16 or more if nothing repeats |
+
+If the check finds wrong candidates, `./openllm diagnose` looks for the cause and writes `diagnosis.txt`.
 
 `./openllm report` runs both tests and one question, and writes the results to `report.txt`.
 
