@@ -1,6 +1,7 @@
 # Setting up the KR260 board
 
-How to get from the box to a chat. **None of this has run on a real board yet**; expect small corrections.
+How to get from the box to a chat. A tester has done most of this with the ready-made package, but **not yet with a
+chip that writes the right text**; expect small corrections.
 
 Testers with their own board do not have to build anything: see the [tester's guide](board-testers.md). The same package
 is made here with `make board-download`.

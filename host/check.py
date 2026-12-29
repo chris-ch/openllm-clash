@@ -1,7 +1,8 @@
-"""Compare the candidates of the chip with those of the Python model, for `make check-model`; --board uses the real board.
+"""Compare the candidates of the chip with those of the Python model, for `make check-model`; --board uses the real board,
+and --netlist the first layer of the chip as Vivado built it, for `make check-netlist`.
 
 Runs twice, in simulation at the same time: with a steady memory and four positions in each pass, and with a memory that pauses and
-answers late at random and passes of all sizes. The expected candidates come from python/expected_tokens.py.
+answers late at random and passes of all sizes. The netlist is slow and gets only the first of these. The expected candidates come from python/expected_tokens.py.
 """
 import itertools
 import json
@@ -16,13 +17,14 @@ from chip import ROOT, Candidate, Chip, ChipError, SimulatedRegisters
 STEADY, MIXED = ((4, True),), ((1, False), (3, True), (2, True), (1, True))
 
 EXPECTED = ROOT / "temp" / "model" / "expected.json"
+EXPECTED_NETLIST = ROOT / "temp" / "model" / "expected-1.json"  # one layer
 
 
-def wrong_candidates(expected, random, board=False):
+def wrong_candidates(expected, random, board=False, design="accelerator"):
     """Number of candidates checked, and how many are wrong."""
     name = ("mixed passes" if random else "passes of four") if board else ("random pauses" if random else "steady memory")
     checked = wrong = 0
-    registers = board_with_model() if board else SimulatedRegisters(random)
+    registers = board_with_model() if board else SimulatedRegisters(random, design)
     try:
         chip = Chip(registers, expected["layers"])
         position, steps = 0, expected["steps"]
@@ -45,11 +47,13 @@ def wrong_candidates(expected, random, board=False):
 
 
 def main():
-    board = "--board" in sys.argv[1:]
-    expected = json.loads(EXPECTED.read_text())
+    board, netlist = "--board" in sys.argv[1:], "--netlist" in sys.argv[1:]
+    expected = json.loads((EXPECTED_NETLIST if netlist else EXPECTED).read_text())
+    design = "netlist" if netlist else "accelerator"
+    runs = (False,) if netlist else (False, True)
     try:
         with ThreadPoolExecutor(1 if board else 2) as pool:  # there is only one board
-            results = list(pool.map(lambda random: wrong_candidates(expected, random, board), (False, True)))
+            results = list(pool.map(lambda random: wrong_candidates(expected, random, board, design), runs))
     except (ChipError, OSError) as error:
         sys.exit(f"error: {error}")
     checked, wrong = (sum(column) for column in zip(*results))

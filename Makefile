@@ -11,6 +11,7 @@ CONTAINER := tools/container.sh
 ACCELERATOR := temp/verilog/accelerator/OpenLLM.Board.Accelerator.acceleratorTop/accelerator.v
 MEMORY_TEST := temp/verilog/memory_test/OpenLLM.Board.MemoryTest.memoryTestTop/memory_test.v
 SIMULATOR   := temp/simulator/accelerator/build/Vdesign
+NETLIST_SIMULATOR := temp/simulator/netlist/build/Vdesign
 MEMORY_SIMULATOR := temp/simulator/memory_test/build/Vdesign
 IMAGE_FILE  := data/image/model.bin
 IMAGE     := openllm-haskell:local
@@ -34,7 +35,7 @@ LLM_DIR := $(if $(filter original,$(LLM)),data/qwen3-1.7b,$(or $(wildcard python
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-memory test-host bitstream bitstream-memory board-package board-download board-copy shell \
+.PHONY: help image build test interface synth synth-blocks image-model simulate simulate-chat check-model check-netlist check-memory test-host bitstream bitstream-memory board-package board-download board-copy shell \
         setup models chat perplexity thinking overnight thinking-integer thinking-integer-status check-thinking-integer compare lookup ranges integer check-integer sweep-integer vectors logits calibration quantize sweep-weights sweep-scales sweep-int8
 
 help: ## List the targets
@@ -175,6 +176,10 @@ check-model: $(SIMULATOR) $(IMAGE_FILE) ## Compare the simulated chip with the P
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers $(LAYERS)
 	$(HOST) host/check.py
 
+check-netlist: $(NETLIST_SIMULATOR) $(IMAGE_FILE) ## Compare one layer of the chip as Vivado built it with the Python model, needs `make bitstream`, about 20 minutes
+	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers 1 --out temp/model/expected-1.json
+	$(HOST) host/check.py --netlist
+
 check-memory: $(MEMORY_SIMULATOR) ## Run the memory test on simulated hardware, about a minute
 	$(HOST) host/memory_test.py
 
@@ -207,6 +212,9 @@ $(MEMORY_TEST): $(HARDWARE)
 
 $(SIMULATOR): $(ACCELERATOR) tools/simulator.cpp tools/simulator.sh
 	tools/simulator.sh build accelerator
+
+$(NETLIST_SIMULATOR): temp/board/openllm.bit tools/netlist.tcl tools/netlist.py tools/simulator.cpp
+	tools/simulator.sh build netlist
 
 $(MEMORY_SIMULATOR): $(MEMORY_TEST) tools/simulator.cpp tools/simulator.sh
 	tools/simulator.sh build memory_test

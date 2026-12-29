@@ -5,7 +5,7 @@ module OpenLLM.Engine.Rescaler
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (flagDelay, roundingShifter)
+import OpenLLM.Arithmetic (flagDelay, roundingShifter, wideProduct)
 
 -- | Takes one row per cycle; the result appears 8 cycles later.
 rescaler
@@ -20,14 +20,13 @@ rescaler sums mantissa amount = (\ok x -> if ok then Just x else Nothing) <$> ar
   pipe4 = delay 0 . delay 0 . delay 0 . delay 0
 
   a :: Signal dom (Signed 32)
-  a = delay 0 (fromMaybe 0 <$> sums)
+  a = fromMaybe 0 <$> sums
 
   b :: Signal dom (Signed 17)
-  b = delay 0 ((\m -> bitCoerce (0 :: Bit, m)) <$> mantissa)
+  b = (\m -> bitCoerce (0 :: Bit, m)) <$> mantissa
 
-  -- Four registers, for the DSP slices to absorb.
   wide :: Signal dom (Signed 51)
-  wide = resize <$> pipe4 (mul <$> a <*> b :: Signal dom (Signed 49))
+  wide = resize <$> delay 0 (wideProduct 0 a b :: Signal dom (Signed 49))
 
   rounded = roundingShifter wide (pipe4 (delay 0 amount))
   arrived = flagDelay d8 (isJust <$> sums)

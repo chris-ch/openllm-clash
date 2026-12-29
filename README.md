@@ -23,11 +23,13 @@ Haskell to Verilog.
   the original 16-bit model. That is within the noise of the test.
 
 > **Status, December 2026:** the complete model runs in simulated hardware and gives the same results as our quantised
-> model in Python. The chip is built and meets its 250 MHz clock. **It has not run on a real board yet**, so all speeds
-> below are estimates. The board is expected in February 2027.
+> model in Python. The chip is built and meets its 250 MHz clock. A tester ran the first version on a real board: loading,
+> memory and control work, but **the text was wrong**, because Vivado built some multipliers wrongly. That is
+> [found and corrected](doc/qwen3-results.md#first-run-on-a-real-board); the corrected chip has only run in simulation so far.
+> All speeds below are estimates. Our own board is expected in February 2027.
 >
-> **Do you have a KR260 or KV260?** You could be the first to run it: see the [tester's guide](doc/board-testers.md) and the
-> [ready-made package](https://github.com/chris-ch/openllm-clash/releases).
+> **Do you have a KR260 or KV260?** You could be the first to see it write: see the [tester's guide](doc/board-testers.md) and the
+> [ready-made packages](https://github.com/chris-ch/openllm-clash/releases). Test package 1 still has the first version.
 
 ## Results
 
@@ -37,7 +39,7 @@ Haskell to Verilog.
 | Reading a prompt | 1,000 tokens in 15 s | Estimate |
 | Power of the FPGA chip | 4.3 W | Vivado's estimate |
 | Clock | 250 MHz | Met after place and route |
-| LUTs | 38,272 (33%) | After place and route |
+| LUTs | 40,624 (35%) | After place and route |
 | DSPs | 601 (48%) | After place and route |
 | Block RAM, UltraRAM | 68 (47%), 12 (19%) | After place and route |
 
@@ -93,6 +95,7 @@ make simulate PROMPT='The capital of France is' NEW=10    # let the simulated ch
 make check-model    # run the complete model in simulated hardware and compare it with Python
 make synth-blocks   # size and speed of each block, with Vivado
 make bitstream      # build the complete chip, to temp/board/openllm.bit
+make check-netlist  # the same for one layer of the chip as Vivado built it, after `make bitstream`
 make check-memory   # run the memory test on simulated hardware, about a minute
 make bitstream-memory  # build the memory test for the board, to temp/board-memory/openllm.bit
 make board-package  # collect everything that the board needs, then: make board-copy BOARD=ubuntu@<address>
@@ -120,6 +123,9 @@ also uses the container, through `tools/hls.sh`.
 | Runs | The Haskell code | The generated Verilog, with Verilator |
 | Covers | Every block, and small complete models with random weights | Qwen3-1.7B with all 28 layers |
 | Compared with | Test vectors from Python, and the same arithmetic in plain integers | The 20 best candidates of the Python model |
+
+`make check-netlist` compares one layer of the netlist that Vivado made from the Verilog, since Vivado can make mistakes too:
+see [the first run on a real board](doc/qwen3-results.md#first-run-on-a-real-board).
 
 `make test-host` tests the software that drives the chip, in a few seconds.
 

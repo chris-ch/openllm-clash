@@ -5,7 +5,7 @@ module OpenLLM.ValueSum
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (flagDelay, divider, roundingShifter, saturated)
+import OpenLLM.Arithmetic (flagDelay, divider, roundingShifter, saturated, sliceProduct, wideProduct)
 import Data.Maybe (isJust)
 
 -- | Half a V vector. The two halves of a position follow each other, with the same other fields.
@@ -133,7 +133,10 @@ valueSum input = (ready, output)
     eights = pipe (repeat 0) ((\(_, _, c) v -> map (!! c) (unconcat d8 v)) <$> place <*> bundle olders)
     picked = pipe 0 ((\(_, b, _) v -> v !! b) <$> pipe (0, 0, 0) place <*> eights) :: Signal dom (Signed 48)
     shifted = roundingShifter (resize <$> picked :: Signal dom (Signed 50)) n :: Signal dom (Signed 36)
-    scaled = pipe 0 . pipe 0 . pipe 0 . pipe 0 $ mul <$> pipe 0 shifted <*> pipe 0 r :: Signal dom (Signed 56)
+    -- Three DSP slices: the lowest 17 bits, and two for the other 19.
+    scaled = pipe 0 ((\h l -> (resize h `shiftL` 17) + resize l)
+                     <$> (wideProduct 0 ((\v -> unpack (slice d35 d17 v)) <$> shifted :: Signal dom (Signed 19)) r :: Signal dom (Signed 39))
+                     <*> pipe 0 (sliceProduct 2 ((\v -> unpack (0 ++# slice d16 d0 v)) <$> shifted :: Signal dom (Signed 18)) r)) :: Signal dom (Signed 56)
     roundedResult v = saturated ((resize v + (1 `shiftL` 18) :: Signed 58) `shiftR` 19)
 
 {-# ANN valueSumTop

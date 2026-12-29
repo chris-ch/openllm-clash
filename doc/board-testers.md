@@ -3,8 +3,9 @@
 Thank you for trying this. The package contains a chip design that runs the language model Qwen3-1.7B, with everything it
 needs. You do not have to build anything.
 
-**It has never run on a real board.** It gives the right results in simulation, but you may be the first to see it work, or
-fail. Both help: even the memory speed alone is worth sending.
+**It has not given the right text on a real board yet.** The first version, in test package 1, loads and runs but computes
+wrong numbers; we know why and have corrected it. The corrected chip gives the right results in simulation, but you may be
+the first to see it work, or fail. Both help: even the memory speed alone is worth sending.
 
 ## What you need
 

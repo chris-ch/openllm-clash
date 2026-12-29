@@ -7,7 +7,7 @@ module OpenLLM.Scores
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (flagDelay, roundingShifter)
+import OpenLLM.Arithmetic (flagDelay, roundingShifter, wideProduct)
 import OpenLLM.Exponential (exponential)
 import Data.Maybe (isJust, fromMaybe)
 
@@ -69,8 +69,7 @@ scores queries input request = (complete, exponentials)
     (\h (_, v) s -> truncateB (if h then s else v !! (0 :: Index 2))) <$> head1 <*> held <*> second :: Signal dom (Signed 22)
 
   wide :: Signal dom (Signed 52)
-  wide = fmap resize . pipe 0 . pipe 0 . pipe 0 $
-    (mul <$> pipe 0 dot <*> pipe 0 (fromIntegral <$> factor :: Signal dom (Signed 28)) :: Signal dom (Signed 50))
+  wide = resize <$> (wideProduct 0 (fromIntegral <$> factor :: Signal dom (Signed 28)) dot :: Signal dom (Signed 50))
 
   -- Never negative for normalised queries and keys; clipped to be safe.
   amount :: Signal dom (Unsigned 6)

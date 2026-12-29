@@ -7,7 +7,7 @@ module OpenLLM.Quantiser
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (flagDelay, divider, leadingZeros, roundingShifter)
+import OpenLLM.Arithmetic (flagDelay, divider, leadingZeros, roundingShifter, wideProduct)
 import Data.Maybe (isJust)
 
 -- | Elements stand for q * mantissa / 2^power.
@@ -125,7 +125,7 @@ quantiser short input = (ready, output, finished)
   scaled x = pipe 0 (clippedValue <$> roundingShifter wide amount)
    where
     wide :: Signal dom (Signed 52)
-    wide = resize <$> (pipe 0 . pipe 0 . pipe 0 . pipe 0) (mul <$> pipe 0 x <*> pipe 0 reciprocal :: Signal dom (Signed 50))
+    wide = resize <$> pipe 0 (wideProduct 0 x reciprocal :: Signal dom (Signed 50))
   clippedValue :: Signed 16 -> Signed 8
   clippedValue v = truncateB (max (-127) (min 127 v))
 

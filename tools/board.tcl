@@ -89,6 +89,14 @@ wait_on_run impl_1
 if {[get_property PROGRESS [get_runs impl_1]] ne "100%"} { puts "ERROR: [get_property STATUS [get_runs impl_1]]"; exit 1 }
 
 open_run impl_1
+
+# Vivado 2025.2 can lose a register when it splits a wide product over several DSP slices: an input that comes from the
+# neighbouring slice then arrives a cycle early. Timing reports and simulations of the Verilog do not show it, see
+# wideProduct in haskell/src/OpenLLM/Arithmetic.hs.
+set suspects [get_cells -hierarchical -filter {REF_NAME == DSP48E2 && ((A_INPUT == CASCADE && AREG == 0) || (B_INPUT == CASCADE && BREG == 0))}]
+puts "RESULT DSP slices that may have lost a register: [llength $suspects]"
+if {[llength $suspects]} { puts "ERROR: do not use this chip, see: [lrange $suspects 0 4]"; exit 1 }
+
 report_utilization -file $OUT_DIR/utilization.rpt
 report_utilization -hierarchical -hierarchical_depth 4 -file $OUT_DIR/utilization_by_block.rpt
 report_timing_summary -file $OUT_DIR/timing.rpt

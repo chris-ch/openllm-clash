@@ -884,3 +884,42 @@ fills all memory after the model with noise, as on a board after the memory test
 **Next, on the board:** `./openllm diagnose`. It checks that the processor and the chip see the same bytes in both
 directions, at the start of the KV cache and at the end of the memory, and runs one layer and all layers with each pass
 twice. If only the second run of one layer is right, K and V are read before the written values are visible.
+
+**Result of the diagnosis,** 2026-12-29, same tester and board:
+
+- **The processor and the chip see the same bytes.** In both directions, at the start of the KV cache and at the end of
+  the memory, 0 differences. So a different order of the bytes is ruled out at the places tested.
+- **One layer is already wrong:** 80 of 80 candidates, at positions 0 and 4, in the first and the second run. The best
+  score found for the first token is 44, where 3680 is expected.
+- **All 28 layers:** also 80 of 80 wrong each time, but with scores of the usual size (3983, where 3253 is expected).
+- **K and V read too early is not the whole explanation:** then the second run of one layer should have been right.
+- **Not known:** the cause, and whether two runs of the same pass give the same wrong candidates; the tool does not
+  print that.
+
+**Decision:** no more tests by the tester. The search continues on our own board, expected in February 2027.
+
+**Cause found,** 2026-12-29: Vivado 2025.2 built some wide products wrongly. A product that is too wide for one DSP slice
+is spread over several. In 5 of the 601 slices of the tester's chip, the input that comes from the neighbouring slice had
+no register (`AREG=0`), while the other input had two. So parts of two different numbers were added. Small positive numbers
+came out right, negative ones wrong, from the first norm on.
+
+- **Where:** the second product of the vector unit (3 of 4 lanes) and the scaling of the value sums (2 of 4).
+- **Why nothing showed it:** the Verilog is right, so simulations pass, and Vivado gives no warning. The same product built
+  on its own is right too, and another build of the same Verilog had 12 such slices.
+- **How it was found:** by simulating the netlist after synthesis. For one layer, the netlist of the tester's chip gives
+  exactly the first five wrong candidates seen on the board (token 89267 with score 44, and so on).
+- **Fix:** `wideProduct` in `OpenLLM.Arithmetic` splits wide products into parts of one slice each, with the same number of
+  cycles. An attribute that keeps Vivado from moving the input registers (`dont_touch`) was not enough: 2 slices stayed wrong.
+- **Guard:** `tools/board.tcl` now stops the build if it finds such a slice. `make check-netlist` compares one layer of the
+  netlist with the Python model. It uses the netlist after synthesis, so not what place and route change afterwards.
+
+| Corrected chip | |
+| - | - |
+| Hardware tests | 40 examples, 0 failures |
+| Complete model, simulated from the Verilog | 280 candidates, 0 wrong |
+| One layer, eight tokens, simulated from the netlist after synthesis | 160 candidates, 0 wrong (old chip: 160 wrong) |
+| Slack at 250 MHz | 0.095 ns (before: 0.120) |
+| LUTs, registers, DSPs, block RAMs, UltraRAMs | 40,624 (35%), 49,997, 601, 68, 12 |
+
+**Not checked:** the corrected chip on a real board, and all 28 layers on the netlist. The decision above is replaced: the
+tester offered another run, with an update of 1.8 MB (`temp/download/openllm-update.tar.gz`).

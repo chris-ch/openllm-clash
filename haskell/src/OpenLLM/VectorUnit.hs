@@ -15,7 +15,7 @@ module OpenLLM.VectorUnit
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (flagDelay, delayLine, roundingShifter, saturated)
+import OpenLLM.Arithmetic (flagDelay, delayLine, roundingShifter, saturated, wideProduct)
 import qualified Prelude as P
 
 -- | Number of elements of a normalised vector. 256 and 512 are for small test models.
@@ -87,25 +87,28 @@ vectorUnit input = (ready, output)
     sine = if odd' then n else n + 1
 
     -- First multiplier.
-    wide2 = pipe 0 ((\g -> values g !! (if operation g == Rotation then partner else n)) <$> group1)
-    small2 = pipe 0 ((\g r -> if operation g == Rotation then truncateB (other g !! sine) else r) <$> group1 <*> root)
-    product6 = delayLine d4 0 (mul <$> wide2 <*> small2) :: Signal dom (Signed 51)
+    wide1 = (\g -> values g !! (if operation g == Rotation then partner else n)) <$> group1
+    small1 = (\g r -> if operation g == Rotation then truncateB (other g !! sine) else r) <$> group1 <*> root
+    product6 = pipe 0 (wideProduct 0 wide1 small1) :: Signal dom (Signed 51)
     -- The shift can be down to -2, so it counts from there.
     unit9 = roundingShifter ((\p -> resize p `shiftL` 2) <$> product6 :: Signal dom (Signed 54)) amount :: Signal dom (Signed 32)
 
     activated9 = delayLine d1 0 (silu ((!! n) . values <$> group1))
 
     -- Second multiplier.
-    a10 = pipe 0 (firstFactor <$> op9 <*> unit9 <*> activated9 <*> ((!! n) . values <$> group9))
+    a9 = firstFactor <$> op9 <*> unit9 <*> activated9 <*> ((!! n) . values <$> group9)
     firstFactor Normalisation u _ _ = u
     firstFactor Activation  _ s _ = resize s
     firstFactor _         _ _ x = x
-    b10 = pipe 0 ((\g -> case operation g of
+    b9 = (\g -> case operation g of
       Measurement _ -> values g !! n
       Rotation    -> other g !! cosine
       Addition       -> 1
-      _         -> other g !! n) <$> group9)
-    product15 = delayLine d5 0 (mul <$> a10 <*> b10) :: Signal dom (Signed 64)
+      _         -> other g !! n) <$> group9 :: Signal dom (Signed 32)
+    -- 32 x 32 bits: four DSP slices.
+    product15 = pipe 0 (pipe 0 ((\h l -> (resize h `shiftL` 17) + resize l)
+      <$> (wideProduct 1 a9 ((\v -> unpack (slice d31 d17 v)) <$> b9 :: Signal dom (Signed 15)) :: Signal dom (Signed 47))
+      <*> (wideProduct 2 a9 ((\v -> unpack (0 ++# slice d16 d0 v)) <$> b9 :: Signal dom (Signed 18)) :: Signal dom (Signed 50)))) :: Signal dom (Signed 64)
 
     -- The second term, with half of the last digit for rounding.
     second15 = pipe 0 (term <$> op14 <*> delayLine d8 0 product6 <*> delayLine d5 0 ((!! n) . other <$> group9)) :: Signal dom (Signed 53)
