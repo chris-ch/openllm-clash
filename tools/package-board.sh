@@ -38,7 +38,9 @@ cp host/*.py "$folder/host/"
 cp interface/interface.json "$folder/interface/"
 cp data/qwen3-1.7b/{tokenizer,tokenizer_config,generation_config}.json "$folder/data/qwen3-1.7b/"
 grep -q '"layers": 28' temp/model/expected.json || { echo "error: run make check-model first, with all 28 layers" >&2; exit 1; }
-cp temp/model/expected.json "$folder/temp/model/"
+# One layer alone, for `./openllm diagnose`.
+grep -q '"layers": 1,' temp/model/expected-1.json || { echo "error: run make check-netlist first, for temp/model/expected-1.json" >&2; exit 1; }
+cp temp/model/expected.json temp/model/expected-1.json "$folder/temp/model/"
 uv run --project host python host/model_image.py >"$folder/data/image/model.json"
 ln data/image/model.bin "$folder/data/image/model.bin" 2>/dev/null || cp data/image/model.bin "$folder/data/image/"
 
