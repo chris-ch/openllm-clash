@@ -159,6 +159,12 @@ The design is meant to go further than one model on one board. Partners are welc
 models, other FPGAs, or a product that needs a language model running locally, without a cloud. To start a conversation,
 open an [issue](https://github.com/chris-ch/openllm-clash/issues).
 
+## Thanks
+
+To [Christiaan Baaij](https://github.com/christiaanb), who ran this design on a real board for the first time. His help was
+instrumental: his tests and logs on his own KR260 made it possible to find the fault in the first chip, and showed that the
+corrected one works.
+
 ## Licence
 
 [MIT](LICENSE). The Qwen3 model has its own licence, from the Qwen team. Much of the code was written with Claude, an AI
