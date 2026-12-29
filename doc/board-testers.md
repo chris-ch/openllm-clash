@@ -3,9 +3,8 @@
 Thank you for trying this. The package contains a chip design that runs the language model Qwen3-1.7B, with everything it
 needs. You do not have to build anything.
 
-**It has run on one real board so far,** a KR260, and gave the right results there. Test package 1 still has the first
-version, which loads and runs but computes wrong numbers: use the newest package. On your board it may work, or fail. Both
-help: even the memory speed alone is worth sending.
+**It has run on one real board so far,** a KR260, and gave the right results there. On your board it may work, or fail. Both help:
+even the memory speed alone is worth sending.
 
 ## What you need
 
@@ -27,7 +26,7 @@ help: even the memory speed alone is worth sending.
 
 ## Steps
 
-Download the package and its `.sha256` file from the [releases](https://github.com/chris-ch/openllm-clash/releases), copy
+Download the newest package and its `.sha256` file from the [releases](https://github.com/chris-ch/openllm-clash/releases), copy
 both to the board, then on the board:
 
 ```shell

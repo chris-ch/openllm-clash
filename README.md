@@ -31,8 +31,7 @@ to Verilog, and runs on the board's FPGA. On these pages, "the chip" means the F
 > Our own board is expected in February 2027.
 >
 > **Do you have a KR260 or KV260?** Try it: see the [tester's guide](doc/board-testers.md) and the
-> [ready-made packages](https://github.com/chris-ch/openllm-clash/releases). Test package 1 still has the first, faulty
-> version.
+> [ready-made package](https://github.com/chris-ch/openllm-clash/releases).
 
 <p align="center">
   <img src="assets/output-on-kr260.png" width="800" alt="Terminal output from the KR260 running Qwen3-1.7B. Asked how many primes lie between 10 and 30, it thinks step by step and answers 6. 1,000 tokens in 46 seconds, 22.2 tokens per second.">
