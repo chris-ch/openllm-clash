@@ -7,11 +7,14 @@ for the AMD Kria KR260, a board of about $350. The hardware is written in [Clash
 Haskell to Verilog.
 
 <p align="center">
-  <a href="https://github.com/QwenLM/Qwen3"><img src="assets/logo_qwen3.png" width="400" alt="Qwen3 logo"></a>
+  <a href="https://github.com/QwenLM/Qwen3"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/qwen-dark.png">
+    <img src="assets/qwen-light.png" width="180" alt="Qwen logo">
+  </picture></a>
 </p>
 
 <p align="center">
-  <sub>The Qwen3 logo belongs to the Qwen team and is used only to identify the model.
+  <sub>The Qwen logo belongs to the Qwen team and is used only to identify the model.
   This project is not affiliated with or endorsed by the Qwen team.</sub>
 </p>
 
