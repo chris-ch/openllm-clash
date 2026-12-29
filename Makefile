@@ -176,7 +176,7 @@ check-model: $(SIMULATOR) $(IMAGE_FILE) ## Compare the simulated chip with the P
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers $(LAYERS)
 	$(HOST) host/check.py
 
-check-netlist: $(NETLIST_SIMULATOR) $(IMAGE_FILE) ## Compare one layer of the chip as Vivado built it with the Python model, needs `make bitstream`, about 20 minutes
+check-netlist: $(NETLIST_SIMULATOR) $(IMAGE_FILE) ## Compare one layer of the chip as Vivado built it with the Python model, needs `make bitstream`, about 10 minutes
 	$(PYTHON) python/expected_tokens.py --prompt "$(PROMPT)" --new $(NEW) --layers 1 --out temp/model/expected-1.json
 	$(HOST) host/check.py --netlist
 

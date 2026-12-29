@@ -22,20 +22,21 @@ Haskell to Verilog.
 - **Checked against the original:** 118 of 140 maths problems solved with 4-bit weights and INT8 activations, against 120 for
   the original 16-bit model. That is within the noise of the test.
 
-> **Status, December 2026:** the complete model runs in simulated hardware and gives the same results as our quantised
-> model in Python. The chip is built and meets its 250 MHz clock. A tester ran the first version on a real board: loading,
-> memory and control work, but **the text was wrong**, because Vivado built some multipliers wrongly. That is
-> [found and corrected](doc/qwen3-results.md#first-run-on-a-real-board); the corrected chip has only run in simulation so far.
-> All speeds below are estimates. Our own board is expected in February 2027.
+> **Status, 29 December 2026: it runs on a real board.** On a tester's KR260 the chip gives the same candidates as our
+> quantised model in Python (280 checked, 0 wrong) and writes 22 to 24 tokens per second. The first version wrote nonsense,
+> because Vivado built some multipliers wrongly: [how that was found](doc/qwen3-results.md#first-run-on-a-real-board).
+> Our own board is expected in February 2027.
 >
-> **Do you have a KR260 or KV260?** You could be the first to see it write: see the [tester's guide](doc/board-testers.md) and the
-> [ready-made packages](https://github.com/chris-ch/openllm-clash/releases). Test package 1 still has the first version.
+> **Do you have a KR260 or KV260?** Try it: see the [tester's guide](doc/board-testers.md) and the
+> [ready-made packages](https://github.com/chris-ch/openllm-clash/releases). Test package 1 still has the first, faulty
+> version.
 
 ## Results
 
 | | | |
 | --- | --- | --- |
-| Writing | **about 24 tokens/s** on average for maths answers | Estimate |
+| Writing | **22 to 24 tokens/s**, two answers of 1,000 and 3,878 tokens | Measured on a KR260 |
+| Writing, without guessing | 16.3 tokens/s with a short context | Calculated from the measured memory speed |
 | Reading a prompt | 1,000 tokens in 15 s | Estimate |
 | Power of the FPGA chip | 4.3 W | Vivado's estimate |
 | Clock | 250 MHz | Met after place and route |
@@ -43,8 +44,8 @@ Haskell to Verilog.
 | DSPs | 601 (48%) | After place and route |
 | Block RAM, UltraRAM | 68 (47%), 12 (19%) | After place and route |
 
-The speeds are calculated from the clock cycles of the simulated chip and assume that the board's memory reaches 83% of its
-peak. A [published design](doc/qwen3-results.md#comparison-with-a-published-design) with the same FPGA and memory measured
+The estimates are calculated from the clock cycles of the simulated chip and assume that the board's memory reaches 83% of
+its peak; 81% was measured. A [published design](doc/qwen3-results.md#comparison-with-a-published-design) with the same FPGA and memory measured
 84.5%, but without an operating system; ours shares the memory with Linux.
 
 ## How it works

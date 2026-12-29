@@ -251,11 +251,11 @@ checks should use single layers, or Verilator on the generated Verilog.
 
 ### Phase 6: board
 
-- [ ] Measure the real memory bandwidth through the four ports, first with a small test design
+- [x] Measure the real memory bandwidth through the four ports, first with a small test design
   - [x] Build the test design and its program, and check them in simulation (`make check-memory`)
-  - [ ] Run it on the board
+  - [x] Run it on the board (a tester's KR260, 2026-12-29)
 - [ ] Follow the [board guide](board-setup.md): load the weights from the SD card, check them with the memory test
-- [ ] Compare generated tokens with the Python model (`./openllm check` on the board)
+- [x] Compare the candidates with the Python model (`./openllm check` on the board): 280 checked, 0 wrong
 - [ ] Measure speed at 0, 2,048 and 4,000 tokens of context
 
 **Done when** the output matches and speed is within 20% of the [estimates](qwen3-sizes.md#8-work-and-time-per-token), or the gap is explained.

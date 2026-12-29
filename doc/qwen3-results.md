@@ -796,19 +796,19 @@ simulation and synthesis.**
 | KV cache | 8-bit | 8-bit |
 | Context | Up to 1,024 tokens | 8,192 tokens |
 | Clock | 300 MHz | 250 MHz |
-| LUTs | 78,000 (67%) | 38,272 (33%) |
+| LUTs | 78,000 (67%) | 40,624 (35%) |
 | DSPs | 291 (24%) | 601 (48%) |
 | Block RAM / UltraRAM | 36.5 / 10 | 68 / 12 |
 | Power, Vivado estimate | 6.6 W | 4.3 W |
 | Operating system | None | Linux in the lower 2 GB |
 | Positions per pass | 1 | 4, with guessing in the software |
-| Speed | 4.9 tokens/s, measured | 17 tokens/s without guessing, about 24 with; estimated |
-| Memory bandwidth used | 84.5%, measured | 83% assumed in our estimates (16 of 19.2 GB/s at 250 MHz) |
+| Speed | 4.9 tokens/s, measured | 22 tokens/s with guessing, measured on one answer; 16 without, from the measured memory speed |
+| Memory bandwidth used | 84.5%, measured | 81%, measured (15.47 of 19.2 GB/s); 83% assumed in our estimates |
 | Quality | Not reported | Measured on thinking problems against the original |
 
 - **Tokens per second cannot be compared directly**, because their model is 4 times larger. The fair comparison is the
-  share of the memory bandwidth used. Their measured 84.5% is only just above the 83% we assume, and they run without an
-  operating system. With Linux on the same memory ours may be lower; only the board can show it.
+  share of the memory bandwidth used. They measured 84.5% without an operating system; we measured 81% with Linux on the
+  same memory.
 - **We go past their limit.** Their best case is one token per read of all the weights. Checking four positions per pass
   with guessing gives us about 1.76 tokens per read.
 - **The same memory split.** They also keep the model in the upper 2 GB. Their 7B model leaves no room for Linux; ours does.
@@ -921,5 +921,34 @@ came out right, negative ones wrong, from the first norm on.
 | Slack at 250 MHz | 0.095 ns (before: 0.120) |
 | LUTs, registers, DSPs, block RAMs, UltraRAMs | 40,624 (35%), 49,997, 601, 68, 12 |
 
-**Not checked:** the corrected chip on a real board, and all 28 layers on the netlist. The decision above is replaced: the
-tester offered another run, with an update of 1.8 MB (`temp/download/openllm-update.tar.gz`).
+**Not checked:** all 28 layers on the netlist. The decision above is replaced: the tester offered another run, with an update
+of 1.8 MB (`temp/download/openllm-update.tar.gz`).
+
+**The corrected chip works on the real board,** 2026-12-29, same tester and KR260:
+
+| Measured on the board | |
+| - | - |
+| Candidates against the Python model, all 28 layers | 280 checked, 0 wrong (first chip: 280 wrong) |
+| Memory, filled and read back three times | 2 GB, 0 wrong beats |
+| Clock, measured roughly by the software | 248 MHz |
+| Long read of the weights | 15.47 GB/s, 81% of the peak (assumed in the estimates: 83%) |
+| Reading K and V of 100, 1,000 and 8,192 positions | 52%, 76% and 79% of the peak |
+| Pass with four tokens from position 0 | 16.83 million cycles, 69 ms (simulated: 16.38 million) |
+| Pass with one token and output, position 6 | 15.38 million cycles, 62 ms |
+| A question with thinking, 1,000 tokens written, prompt of 23 tokens | 46 s, so 21.7 tokens/s, everything included |
+| The same, by the chip's own cycles at 250 MHz | first token after 0.35 s, then 22.2 tokens/s |
+
+- **The bug explains the whole failure:** the only change to the chip is the wide products, and all candidates are right now.
+- **Speed:** without guessing, the memory test predicts 16.3 tokens/s with a short context (estimated: 16.7). With guessing,
+  22.2 tokens/s in this one answer; the estimate of about 24 was an average over maths answers, so the two do not compare
+  directly.
+- **The text:** asked for the primes between 10 and 30, it finds the right six. It was still thinking when the limit of 1,000
+  tokens stopped it, and it checks the same numbers three times.
+- **A chat with a long answer,** same day and board (`./openllm chat`, a function asked in four programming languages): 3,878
+  tokens in 168 s, 23.1 tokens/s with everything included; by the chip's cycles at 250 MHz 0.40 s to the first token, then
+  23.5 tokens/s. The answer ended on its own. It repeats itself a lot, which suits guessing.
+- **That answer is wrong,** although fluent: it defines the Ackermann function with A(0, n) = n and A(m, 0) = A(m-1, n), instead
+  of n + 1 and A(m-1, 1), so it gives 0 for every m > 0. The OCaml code lacks `rec`, and the Zig code is not valid Zig. The
+  candidates of the chip equal those of the Python model wherever compared, so this points to the model rather than the chip.
+  Whether the original 16-bit model does better here was not tested.
+- **Not measured:** speed at a fixed long context, without guessing; power; and the KV260.
